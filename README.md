@@ -4,7 +4,7 @@ Go 製の rokadoc CLI です。Windows、macOS、Linux の x86-64 と ARM64 に�
 
 ## インストールと認証
 
-`dist/` から OS と CPU に合うバイナリを選び、`rokadoc-cli`（Windows は `rokadoc-cli.exe`）にリネームして `PATH` の通ったディレクトリに置きます。Linux で実行権限が必要な場合は `chmod +x rokadoc-cli` を実行します。配布ファイルのチェックサムとライセンス表示は `dist/SHA256SUMS` と `dist/THIRD-PARTY-NOTICES.txt` に含まれます。
+[GitHub Releases](https://github.com/yuma-shin/rokadoc-cli/releases) の **Assets** から、OS と CPU に合うパッケージを選びます。Windows は ZIP、macOS と Linux は tar.gz です。展開した `rokadoc-cli`（Windows は `rokadoc-cli.exe`）を `PATH` の通ったディレクトリに置きます。Assets の `SHA256SUMS` でパッケージを検証でき、ライセンス表示は各パッケージに含まれます。
 
 ```text
 rokadoc-cli auth login
@@ -106,10 +106,15 @@ go vet ./...
 go run ./internal/release
 ```
 
-`dist/` に 6 種類のバイナリ、`SHA256SUMS`、`THIRD-PARTY-NOTICES.txt` が生成されます。
+`dist/` に 6 種類のバイナリ、`SHA256SUMS`、`THIRD-PARTY-NOTICES.txt` が生成されます。`dist/packages/` には OS・CPU 別の配布用アーカイブと、そのチェックサムが生成されます。
 
 ## 仕様テストとリリース
 
 `go test -count=1 ./...` は CLI をサブプロセスで起動し、ローカルの HTTPS サーバーで REST API のメソッド、パス、認証、パラメータの形式を検証します。標準出力、終了コード、ダウンロード失敗時のファイル保護、SSE の終端、および公式 MCP の呼び出しも確認します。テスト用の接続先と資格情報を使うため、rokadoc アカウントや OS キーリングの設定は不要です。
 
-GitHub Actions は PR、`main` へのプッシュ、`v*` タグへのプッシュで、Windows・macOS・Linux 上のテストと `go vet` を実行します。成功すると 6 種類のバイナリとチェックサムを Actions のアーティファクトに保存します。GitHub Releases への公開はタグをプッシュしたときだけ行います。タグは `rokadoc-cli version` の出力に `v` を付けた値に合わせてください。たとえばバージョン `0.1.0` にはタグ `v0.1.0` を使います。
+GitHub Actions は PR、`main` や `v*` タグへのプッシュ、リリース公開時に Windows・macOS・Linux 上のテストと `go vet` を実行します。成功すると全6種類の配布パッケージとチェックサムを Actions のアーティファクトに保存します。
+
+- GitHub の Releases 画面でリリースを公開すると、そのタグをビルドして公開済みリリースの **Assets** にパッケージと `SHA256SUMS` を追加します。プレリリースの公開も対象です。
+- `v*` タグをプッシュすると、パッケージ付きのリリースを自動公開します。該当タグにドラフトがある場合も、パッケージの添付後に公開します。タグは `rokadoc-cli version` の出力に `v` を付けた値にします。たとえば `0.1.0` のタグは `v0.1.0` です。タグのプッシュとリリース公開が重なった場合は、同じファイルを照合したうえで不足分だけを追加します。
+
+[Immutable releases](https://docs.github.com/en/repositories/releasing-projects-on-github/immutable-releases) が有効な場合は、タグのプッシュでリリースを作成してください。GitHub がリリースを固定する前にパッケージを添付できます。

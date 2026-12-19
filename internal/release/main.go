@@ -1,4 +1,4 @@
-// Command release builds the six supported binaries and collects their license notices.
+// Command release builds and packages the six supported binaries.
 package main
 
 import (
@@ -27,6 +27,7 @@ func build() error {
 	}
 	modules := map[string]string{"Go": runtime.GOROOT()}
 	var sums strings.Builder
+	var binaries []string
 	for _, goos := range []string{"windows", "darwin", "linux"} {
 		for _, arch := range []string{"amd64", "arm64"} {
 			env := append(os.Environ(), "GOOS="+goos, "GOARCH="+arch, "CGO_ENABLED=0")
@@ -56,12 +57,16 @@ func build() error {
 				return err
 			}
 			fmt.Fprintf(&sums, "%x  %s\n", digest, name)
+			binaries = append(binaries, name)
 		}
 	}
-	if err := writeNotices(filepath.Join(dist, "THIRD-PARTY-NOTICES.txt"), modules); err != nil {
+	if err := writeNotices(filepath.Join(dist, noticesName), modules); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dist, "SHA256SUMS"), []byte(sums.String()), 0o644)
+	if err := os.WriteFile(filepath.Join(dist, "SHA256SUMS"), []byte(sums.String()), 0o644); err != nil {
+		return err
+	}
+	return packageBinaries(dist, binaries)
 }
 
 func goCommand(env []string, args ...string) *exec.Cmd {
