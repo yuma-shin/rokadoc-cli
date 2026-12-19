@@ -32,7 +32,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          for retry in 1 2 3 4 5 6; do
+          for attempt in 1 2 3 4 5 6; do
             conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
               --event pull_request --commit "$PR_HEAD" --limit 1 \
               --json conclusion --jq '.[0].conclusion // ""')
@@ -41,7 +41,9 @@ jobs:
             elif [[ -n "$conclusion" ]]; then
               break
             fi
-            sleep 5
+            if (( attempt < 6 )); then
+              sleep 5
+            fi
           done
           echo 'CI did not succeed for the merged PR head.' >&2
           exit 1
