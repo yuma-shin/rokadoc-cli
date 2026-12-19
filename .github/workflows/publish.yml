@@ -1,0 +1,45 @@
+name: Publish
+
+on:
+  push:
+    tags: ['v*']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Verify and build release
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Deploy packages to GitHub Releases
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: rokadoc-release-${{ github.ref_name }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: rokadoc-cli-packages
+          path: dist/packages
+      - name: Verify downloaded artifacts
+        working-directory: dist/packages
+        run: sha256sum --check SHA256SUMS
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          PUBLISHED_RELEASE_ID: ${{ github.event.release.id || '' }}
+        run: bash .github/scripts/publish-release.sh dist/packages
