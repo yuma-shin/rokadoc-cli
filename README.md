@@ -1,10 +1,14 @@
 # rokadoc-cli
 
-Go 製の rokadoc CLI です。Windows、macOS、Linux の x86-64 と ARM64 に対応します。付属のプラグインには、GitHub Copilot CLI、Claude Code、Codex で共通に使える `rokadoc` Skill が入っています。
+rokadoc の API をターミナルから操作する Go 製の CLI です。文書変換、検索、RAG、Agent Flow をコマンドから実行できます。Windows、macOS、Linux の x86-64 と ARM64 に対応し、GitHub Copilot CLI、Claude Code、Codex で使える `rokadoc` Skill を同梱しています。
+
+## rokadoc とは
+
+rokadoc は、PDF や Office ファイルなどを解析し、本文や図表を AI が扱いやすい形に整理するドキュメント AI サービスです。変換した資料を検索し、検索結果を根拠に質問へ回答する RAG（検索拡張生成）を利用できます。 [rokadoc 公式製品ページ](https://rokadoc.ntt.com/) · [公式ユーザーガイド](https://docs.rokadoc.ntt.com/docs/guide)
 
 ## インストールと認証
 
-[GitHub Releases](https://github.com/yuma-shin/rokadoc-cli/releases) の **Assets** から、OS と CPU に合うパッケージを選びます。Windows は ZIP、macOS と Linux は tar.gz です。展開した `rokadoc-cli`（Windows は `rokadoc-cli.exe`）を `PATH` の通ったディレクトリに置きます。Assets の `SHA256SUMS` でパッケージを検証でき、ライセンス表示は各パッケージに含まれます。
+[GitHub Releases](https://github.com/yuma-shin/rokadoc-cli/releases) の **Assets** から、OS と CPU に合うパッケージを選びます。Windows は ZIP、macOS と Linux は tar.gz です。展開した `rokadoc-cli`（Windows は `rokadoc-cli.exe`）を `PATH` の通ったディレクトリに置きます。パッケージは Assets の `SHA256SUMS` で検証できます。
 
 ```text
 rokadoc-cli auth login
@@ -75,3 +79,7 @@ rokadoc-cli conversion pdf --space-name "設計" --conversion-id CONVERSION_ID -
 保存先は Windows で `%LOCALAPPDATA%\rokadoc-cli\bin\rokadoc-cli.exe`、macOS・Linux で `~/.local/bin/rokadoc-cli` です。macOS・Linux で `XDG_DATA_HOME` を絶対パスに設定している場合は、その配下の `rokadoc-cli/bin/rokadoc-cli` に保存します。初回の rokadoc 認証は、Skill が案内する `auth login` を対話端末で実行します。
 
 ソースからのビルド、テスト、リリースの手順は [開発者向けマニュアル](README_DEVELOPER.md) を参照してください。
+
+## ライセンス
+
+rokadoc-cli と同梱の Skill プラグインは [MIT ライセンス](LICENSE) で配布します。配布アーカイブには `LICENSE` と、依存ソフトウェアのライセンス表示をまとめた `THIRD-PARTY-NOTICES.txt` が含まれます。

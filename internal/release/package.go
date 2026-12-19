@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-const noticesName = "THIRD-PARTY-NOTICES.txt"
+const (
+	licenseName = "LICENSE"
+	noticesName = "THIRD-PARTY-NOTICES.txt"
+)
 
 type packageEntry struct {
 	name string
@@ -25,6 +28,10 @@ type packageEntry struct {
 func packageBinaries(dist string, binaries []string) error {
 	output := filepath.Join(dist, "packages")
 	if err := os.MkdirAll(output, 0o755); err != nil {
+		return err
+	}
+	license, err := os.ReadFile(filepath.Join(dist, licenseName))
+	if err != nil {
 		return err
 	}
 	notices, err := os.ReadFile(filepath.Join(dist, noticesName))
@@ -45,7 +52,11 @@ func packageBinaries(dist string, binaries []string) error {
 			pack = writeZip
 		}
 		path := filepath.Join(output, name)
-		entries := []packageEntry{{executable, 0o755, data}, {noticesName, 0o644, notices}}
+		entries := []packageEntry{
+			{executable, 0o755, data},
+			{licenseName, 0o644, license},
+			{noticesName, 0o644, notices},
+		}
 		if err := writePackage(path, entries, pack); err != nil {
 			return fmt.Errorf("package %s: %w", binary, err)
 		}

@@ -25,6 +25,7 @@ func TestReleasePackageContents(t *testing.T) {
 		"rokadoc-cli-windows-amd64.exe": "windows binary",
 		"rokadoc-cli-darwin-arm64":      "macos binary",
 		"rokadoc-cli-linux-amd64":       "linux binary",
+		"LICENSE":                       "project license\n",
 		"THIRD-PARTY-NOTICES.txt":       "license notices\n",
 	}
 	for name, body := range files {
@@ -47,7 +48,11 @@ func TestReleasePackageContents(t *testing.T) {
 		{"rokadoc-cli-linux-amd64.tar.gz", "rokadoc-cli", "linux binary", readTarPackage},
 	} {
 		path := filepath.Join(packageDir, tc.archive)
-		want := map[string]archivedFile{tc.executable: {tc.data, 0o755}, "THIRD-PARTY-NOTICES.txt": {"license notices\n", 0o644}}
+		want := map[string]archivedFile{
+			tc.executable:             {tc.data, 0o755},
+			"LICENSE":                 {"project license\n", 0o644},
+			"THIRD-PARTY-NOTICES.txt": {"license notices\n", 0o644},
+		}
 		if got := tc.read(t, path); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s contains %v, want %v", tc.archive, got, want)
 		}

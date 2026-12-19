@@ -14,7 +14,7 @@ go vet ./...
 go run ./internal/release
 ```
 
-`dist/` に 6 種類のバイナリ、`SHA256SUMS`、`THIRD-PARTY-NOTICES.txt` が生成されます。`dist/packages/` には OS・CPU 別の配布用アーカイブと、そのチェックサムが生成されます。
+`dist/` に 6 種類のバイナリ、`SHA256SUMS`、`LICENSE`、`THIRD-PARTY-NOTICES.txt` が生成されます。`dist/packages/` の配布用アーカイブには、OS・CPU 別のバイナリと両方のライセンス表示が含まれます。
 
 ## 仕様テストと CI
 

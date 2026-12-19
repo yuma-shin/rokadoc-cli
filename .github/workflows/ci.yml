@@ -78,6 +78,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
+          cmp LICENSE plugins/rokadoc/LICENSE
           (cd dist && sha256sum --check SHA256SUMS)
           (cd dist/packages && sha256sum --check SHA256SUMS)
           version=$(./dist/rokadoc-cli-linux-amd64 version)

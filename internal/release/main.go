@@ -73,6 +73,13 @@ func build() error {
 	if err := os.WriteFile(filepath.Join(dist, "SHA256SUMS"), []byte(sums.String()), 0o644); err != nil {
 		return err
 	}
+	license, err := os.ReadFile(licenseName)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dist, licenseName), license, 0o644); err != nil {
+		return err
+	}
 	return packageBinaries(dist, binaries)
 }
 
