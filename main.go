@@ -2,15 +2,20 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 )
 
-var version = "0.1.0"
+//go:embed plugins/rokadoc/skills/rokadoc/scripts/cli-version.txt
+var bundledVersion string
+
+var version = strings.TrimSpace(bundledVersion)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

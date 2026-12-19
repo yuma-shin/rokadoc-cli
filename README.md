@@ -36,7 +36,7 @@ rokadoc-cli conversion pdf --space-name "設計" --conversion-id CONVERSION_ID -
 
 - `--space-id` と `--space-name` はどちらか一方を指定します。名前は完全一致で照合します。同名のスペースが複数ある場合は一覧から `space_id` を選びます。スペースの指定方法は API に合わせてクエリ、フォーム、ヘッダー、パスを使い分けます。
 - パラメータ名は API リファレンスの表記を使います。`--query KEY=VALUE` はクエリ、`--form KEY=VALUE` は multipart のテキスト項目、`--file KEY=PATH` は multipart の添付ファイルです。配列は同じキーを繰り返します。例として `--query tags_filter=設計 --query tags_filter=運用` でタグを 2 件送れます。
-- `--query-file KEY=PATH` と `--form-file KEY=PATH` は値をファイルから読み取ります。改行を含む本文や、コマンド履歴に入れたくない検索文に使えます。`--query-file`、`--flow-json`、`--args-file` の入力上限は 16 MiB です。
+- `--query-file KEY=PATH` と `--form-file KEY=PATH` は値をファイルから読み取ります。改行を含む本文や、コマンド履歴に入れたくない検索文に使えます。`--query-file` と `--flow-json` の入力上限は 16 MiB です。
 - レスポンスは標準出力に書き出します。ダウンロードでは `--output PATH` または標準出力を明示する `--output -` が必要です。既存のファイルは上書きせず、ダウンロードが失敗した場合は今回作成した出力ファイルを削除します。JPEG の代わりに「切り出し画像なし」を示す JSON が返った場合も失敗として扱います。
 - `--timeout 5m` のように操作全体の制限時間を変更できます。通常は 2 分、multipart の操作は 10 分です。`knowledge update` では現在の値を含めて `title` と `content` の両方を指定します。意図的に空にする場合は `--form title=` のように指定します。
 
@@ -74,25 +74,4 @@ rokadoc-cli conversion pdf --space-name "設計" --conversion-id CONVERSION_ID -
 
 保存先は Windows で `%LOCALAPPDATA%\rokadoc-cli\bin\rokadoc-cli.exe`、macOS・Linux で `~/.local/bin/rokadoc-cli` です。macOS・Linux で `XDG_DATA_HOME` を絶対パスに設定している場合は、その配下の `rokadoc-cli/bin/rokadoc-cli` に保存します。初回の rokadoc 認証は、Skill が案内する `auth login` を対話端末で実行します。
 
-## ソースからビルド
-
-Go 1.27.1 以降で実行します。クロスビルドに C コンパイラは不要です。
-
-```text
-go test ./...
-go vet ./...
-go run ./internal/release
-```
-
-`dist/` に 6 種類のバイナリ、`SHA256SUMS`、`THIRD-PARTY-NOTICES.txt` が生成されます。`dist/packages/` には OS・CPU 別の配布用アーカイブと、そのチェックサムが生成されます。
-
-## 仕様テストとリリース
-
-`go test -count=1 ./...` は CLI をサブプロセスで起動し、ローカルの HTTPS サーバーで REST API のメソッド、パス、認証、パラメータの形式を検証します。標準出力、終了コード、ダウンロード失敗時のファイル保護、SSE の終端も確認します。Skill に同梱したスクリプトについては、既存 CLI の再利用、初回導入、チェックサム不一致時の拒否を検証します。テストにはローカルのフィクスチャを使うため、rokadoc や GitHub のアカウント設定は不要です。
-
-`CI` ワークフローは PR と `main` へのプッシュで、Windows・macOS・Linux のテストと `go vet`、Staticcheck、Go の既知脆弱性検査、ワークフローの静的検査を実行します。成功すると6種類の配布パッケージとチェックサムを Actions のアーティファクトに保存します。`Publish` はリリース専用の別ワークフローで、同じ CI を呼び出して検証・ビルドが成功した成果物を使います。
-
-- GitHub の Releases 画面でリリースを公開すると、そのタグをビルドして公開済みリリースの **Assets** にパッケージと `SHA256SUMS` を追加します。プレリリースの公開も対象です。
-- `v*` タグをプッシュすると、パッケージ付きのリリースを自動公開します。該当タグにドラフトがある場合も、パッケージの添付後に公開します。タグは `rokadoc-cli version` の出力に `v` を付けた値にします。たとえば `0.1.0` のタグは `v0.1.0` です。タグのプッシュとリリース公開が重なった場合は、同じファイルを照合したうえで不足分だけを追加します。
-
-[Immutable releases](https://docs.github.com/en/repositories/releasing-projects-on-github/immutable-releases) が有効な場合は、タグのプッシュでリリースを作成してください。GitHub がリリースを固定する前にパッケージを添付できます。
+ソースからのビルド、テスト、リリースの手順は [開発者向けマニュアル](README_DEVELOPER.md) を参照してください。

@@ -9,7 +9,7 @@ view_release() {
   gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId,isDraft,isImmutable
 }
 
-if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+if [[ "$GITHUB_EVENT_NAME" != release ]]; then
   if ! release=$(view_release 2>/dev/null); then
     release_flags=()
     if [[ "$RELEASE_TAG" == *-* ]]; then
@@ -57,6 +57,6 @@ if ((${#missing[@]} > 0)); then
   gh release upload --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" "${missing[@]}"
 fi
 
-if [[ "$GITHUB_EVENT_NAME" == push && $(jq -r '.isDraft' <<< "$release") == true ]]; then
+if [[ "$GITHUB_EVENT_NAME" != release && $(jq -r '.isDraft' <<< "$release") == true ]]; then
   gh release edit --repo "$GITHUB_REPOSITORY" --draft=false -- "$RELEASE_TAG"
 fi

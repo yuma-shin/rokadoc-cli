@@ -50,7 +50,7 @@ func build() error {
 				return fmt.Errorf("build %s: %w", name, err)
 			}
 			const format = `{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}{{"\t"}}{{.Module.Dir}}{{end}}{{end}}`
-			deps, err := goCommand(goBinary, env, "list", "-deps", "-f", format, ".").Output()
+			deps, err := goCommand(goBinary, env, "list", "-buildvcs=false", "-deps", "-f", format, ".").Output()
 			if err != nil {
 				return fmt.Errorf("list dependencies for %s: %w", name, err)
 			}

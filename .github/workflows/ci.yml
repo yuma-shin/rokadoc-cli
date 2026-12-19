@@ -53,9 +53,11 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Check GitHub Actions workflows and release script
         run: |
-          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/ci.yml .github/workflows/publish.yml
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/ci.yml .github/workflows/publish.yml .github/workflows/renovate-release.yml
           bash -n .github/scripts/publish-release.sh
           sh -n plugins/rokadoc/skills/rokadoc/scripts/ensure-cli.sh
+      - name: Check Renovate version and tag automation
+        run: bash .github/scripts/test-renovate-release.sh
 
   build:
     name: Build all platforms

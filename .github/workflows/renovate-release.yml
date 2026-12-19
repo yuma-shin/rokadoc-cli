@@ -1,0 +1,74 @@
+name: Release Renovate updates
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  prepare:
+    name: Bump the minor version and tag
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.user.type == 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'renovate/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: renovate-minor-release-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Verify CI passed for the merged PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for retry in 1 2 3 4 5 6; do
+            conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
+              --event pull_request --commit "$PR_HEAD" --limit 1 \
+              --json conclusion --jq '.[0].conclusion // ""')
+            if [[ "$conclusion" == success ]]; then
+              exit 0
+            elif [[ -n "$conclusion" ]]; then
+              break
+            fi
+            sleep 5
+          done
+          echo 'CI did not succeed for the merged PR head.' >&2
+          exit 1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+      - name: Push the release commit and tag
+        id: tag
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGED_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          tag=$(bash .github/scripts/renovate-release.sh "$PR_NUMBER" "$MERGED_SHA")
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
+  dispatch:
+    name: Start package publishing for the release tag
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Run Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_TAG"
