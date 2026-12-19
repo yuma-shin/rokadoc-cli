@@ -66,15 +66,21 @@ rokadoc-cli conversion pdf --space-name "設計" --conversion-id CONVERSION_ID -
 
 ## Skill プラグインのインストール
 
-このリポジトリのディレクトリで、利用するクライアントの標準コマンドを実行します。
+利用するクライアントの標準コマンドで、リモートリポジトリをマーケットプレイスとして登録してから `rokadoc` プラグインを導入します。
 
 | クライアント | マーケットプレイス登録 | プラグイン導入 |
 | --- | --- | --- |
-| GitHub Copilot CLI | `copilot plugin marketplace add ./` | `copilot plugin install rokadoc@rokadoc-tools` |
-| Claude Code | `claude plugin marketplace add ./` | `claude plugin install rokadoc@rokadoc-tools` |
-| Codex | `codex plugin marketplace add ./` | `codex plugin add rokadoc@rokadoc-tools` |
+| GitHub Copilot CLI | `copilot plugin marketplace add yuma-shin/rokadoc-cli` | `copilot plugin install rokadoc@rokadoc-tools` |
+| Claude Code | `claude plugin marketplace add yuma-shin/rokadoc-cli` | `claude plugin install rokadoc@rokadoc-tools` |
+| Codex | `codex plugin marketplace add yuma-shin/rokadoc-cli` | `codex plugin add rokadoc@rokadoc-tools` |
 
-新しいセッションで rokadoc の検索などを依頼すると、Skill が `rokadoc-cli` を確認します。既存の CLI があれば再利用します。未導入の場合は、Skill に同梱した PowerShell またはシェルスクリプトが対応するバージョンの配布パッケージを GitHub Releases から取得し、SHA-256 を照合してからユーザー領域にインストールします。ダウンロードには、リポジトリにアクセスできるアカウントで `gh auth login` を済ませた GitHub CLI が必要です。
+GitHub Copilot CLI では、マーケットプレイスを登録せずにリモートリポジトリからプラグイン単体を直接インストールすることもできます（公式ではマーケットプレイス経由の導入が推奨されており、直接インストールは非推奨扱いです）。
+
+```text
+copilot plugin install yuma-shin/rokadoc-cli:plugins/rokadoc
+```
+
+新しいセッションで rokadoc の検索などを依頼すると、Skill が `rokadoc-cli` を確認します。既存の CLI があれば再利用します。未導入の場合は、Skill に同梱した PowerShell またはシェルスクリプトが対応するバージョンの配布パッケージを GitHub Releases から HTTPS で取得し、SHA-256 を照合してからユーザー領域にインストールします。
 
 保存先は Windows で `%LOCALAPPDATA%\rokadoc-cli\bin\rokadoc-cli.exe`、macOS・Linux で `~/.local/bin/rokadoc-cli` です。macOS・Linux で `XDG_DATA_HOME` を絶対パスに設定している場合は、その配下の `rokadoc-cli/bin/rokadoc-cli` に保存します。初回の rokadoc 認証は、Skill が案内する `auth login` を対話端末で実行します。
 

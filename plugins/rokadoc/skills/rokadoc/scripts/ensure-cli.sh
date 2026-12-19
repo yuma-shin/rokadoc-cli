@@ -24,8 +24,8 @@ if [ -f "$binary" ] && [ -x "$binary" ]; then
   exit 0
 fi
 
-if ! command -v gh >/dev/null 2>&1; then
-  fail 'GitHub CLI (gh) with access to yuma-shin/rokadoc-cli is required to download rokadoc-cli.'
+if ! command -v curl >/dev/null 2>&1; then
+  fail 'curl is required to download rokadoc-cli.'
 fi
 
 case $(uname -s) in
@@ -44,6 +44,7 @@ version=$(tr -d '\r\n' < "$script_dir/cli-version.txt")
 if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
   fail 'Invalid bundled CLI version.'
 fi
+release_base="https://github.com/yuma-shin/rokadoc-cli/releases/download/v$version"
 
 umask 077
 mkdir -p "$install_dir"
@@ -55,10 +56,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-if ! gh release download "v$version" --repo github.com/yuma-shin/rokadoc-cli \
-  --pattern "$package" --pattern SHA256SUMS --dir "$stage" >&2; then
-  fail 'Could not download the release package. Check GitHub CLI authentication and release availability.'
-fi
+for asset in "$package" SHA256SUMS; do
+  if ! curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
+    --output "$stage/$asset" -- "$release_base/$asset" >&2; then
+    fail 'Could not download the release package. Check network connectivity and release availability.'
+  fi
+done
 expected=$(awk -v package="$package" \
   '$2 == package {print tolower($1); count++} END {if (count != 1) exit 1}' "$stage/SHA256SUMS") ||
   fail 'The release has no unique checksum for this package.'

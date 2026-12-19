@@ -1,7 +1,7 @@
 {
   "name": "rokadoc-tools",
   "owner": { "name": "rokadoc-cli contributors" },
-  "metadata": { "description": "The local rokadoc-cli Skill plugin." },
+  "metadata": { "description": "The rokadoc-cli Skill plugin." },
   "plugins": [
     {
       "name": "rokadoc",

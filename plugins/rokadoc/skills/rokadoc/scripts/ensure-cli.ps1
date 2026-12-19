@@ -14,9 +14,9 @@ try {
         exit 0
     }
 
-    $github = Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $github) {
-        throw 'GitHub CLI (gh) with access to yuma-shin/rokadoc-cli is required to download rokadoc-cli.'
+    $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $curl) {
+        throw 'curl.exe is required to download rokadoc-cli.'
     }
     $arch = switch ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture) {
         'X64' { 'amd64' }
@@ -28,6 +28,7 @@ try {
     if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?\z') {
         throw 'Invalid bundled CLI version.'
     }
+    $releaseBase = "https://github.com/yuma-shin/rokadoc-cli/releases/download/v$version"
 
     [void][IO.Directory]::CreateDirectory($installDir)
     $stage = Join-Path $installDir ('.rokadoc-cli-' + [guid]::NewGuid().ToString('N'))
@@ -36,10 +37,15 @@ try {
     $manifest = Join-Path $stage 'SHA256SUMS'
     $stagedBinary = Join-Path $stage 'rokadoc-cli.exe'
     try {
-        & $github.Source release download "v$version" --repo github.com/yuma-shin/rokadoc-cli `
-            --pattern $package --pattern SHA256SUMS --dir $stage | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            throw 'Could not download the release package. Check GitHub CLI authentication and release availability.'
+        foreach ($asset in @(
+            @{ Name = $package; Destination = $archivePath },
+            @{ Name = 'SHA256SUMS'; Destination = $manifest }
+        )) {
+            & $curl.Source --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL `
+                --output $asset.Destination -- "$releaseBase/$($asset.Name)" | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Could not download the release package. Check network connectivity and release availability.'
+            }
         }
 
         $checksums = @(Get-Content -LiteralPath $manifest | ForEach-Object {

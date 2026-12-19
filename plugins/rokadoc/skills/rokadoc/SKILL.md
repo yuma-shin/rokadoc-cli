@@ -10,7 +10,7 @@ Before the first rokadoc command in the session, run the installer bundled along
 - On Windows, run `powershell.exe -NoProfile -File "<skill directory>\scripts\ensure-cli.ps1"` or use `pwsh` with the same arguments.
 - On macOS and Linux, run `sh "<skill directory>/scripts/ensure-cli.sh"`.
 
-The script prints the absolute path of an existing CLI or installs the CLI into the user's directory and prints its path. Use that path for every following command, quoting it and using `&` when invoking it in PowerShell. If download fails because GitHub CLI is missing or unauthenticated, ask the user to install `gh` and run `gh auth login` with access to `yuma-shin/rokadoc-cli`, then retry the script.
+The script prints the absolute path of an existing CLI or installs the CLI into the user's directory and prints its path. Use that path for every following command, quoting it and using `&` when invoking it in PowerShell. If download fails, ask the user to verify that `curl` (`curl.exe` on Windows) is available and GitHub Releases is reachable, or install `rokadoc-cli` manually from `yuma-shin/rokadoc-cli` releases, then retry the script.
 
 Run `rokadoc-cli --help` and the selected subcommand's `--help` for current syntax. Use `rokadoc-cli auth status` to verify setup when needed. If credentials are missing, ask the user to run `rokadoc-cli auth login` in their own interactive terminal. The application reads the OS keyring itself. Keep credentials and the configured Base URL out of prompts, shell commands and logs.
 

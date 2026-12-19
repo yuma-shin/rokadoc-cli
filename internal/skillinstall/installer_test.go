@@ -23,12 +23,12 @@ import (
 const fixtureBinary = "test-only rokadoc-cli executable bytes\n"
 
 func TestMain(m *testing.M) {
-	if fixture := os.Getenv("ROKADOC_TEST_DOWNLOAD"); fixture != "" && filepath.Base(os.Args[0]) == githubBinary() {
+	if fixture := os.Getenv("ROKADOC_TEST_DOWNLOAD"); fixture != "" && filepath.Base(os.Args[0]) == curlBinary() {
 		if err := fakeDownload(fixture, os.Args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		fmt.Println("GitHub download fixture")
+		fmt.Println("Release download fixture")
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -39,18 +39,23 @@ func fakeDownload(fixture string, args []string) error {
 	if err != nil {
 		return err
 	}
-	want := []string{"release", "download", "v" + strings.TrimSpace(string(version)), "--repo", "github.com/yuma-shin/rokadoc-cli", "--pattern", archiveName(), "--pattern", "SHA256SUMS", "--dir"}
-	if len(args) != len(want)+1 || !reflect.DeepEqual(args[:len(want)], want) {
-		return fmt.Errorf("unexpected GitHub CLI invocation: %q", args)
+	wantPrefix := []string{"--proto", "=https", "--proto-redir", "=https", "--tlsv1.2", "-fsSL", "--output"}
+	if len(args) != len(wantPrefix)+3 || !reflect.DeepEqual(args[:len(wantPrefix)], wantPrefix) || args[len(wantPrefix)+1] != "--" {
+		return fmt.Errorf("unexpected curl invocation: %q", args)
 	}
-	for _, name := range []string{archiveName(), "SHA256SUMS"} {
-		data, err := os.ReadFile(filepath.Join(fixture, name))
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(args[len(want)], name), data, 0o600); err != nil {
-			return err
-		}
+	dest := args[len(wantPrefix)]
+	url := args[len(wantPrefix)+2]
+	base := "https://github.com/yuma-shin/rokadoc-cli/releases/download/v" + strings.TrimSpace(string(version)) + "/"
+	asset, ok := strings.CutPrefix(url, base)
+	if !ok || (asset != archiveName() && asset != "SHA256SUMS") || filepath.Base(dest) != asset {
+		return fmt.Errorf("unexpected curl target: url=%q dest=%q", url, dest)
+	}
+	data, err := os.ReadFile(filepath.Join(fixture, asset))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(dest, data, 0o600); err != nil {
+		return err
 	}
 	return os.WriteFile(filepath.Join(fixture, "downloaded"), nil, 0o600)
 }
@@ -149,7 +154,7 @@ func makeDownloadFixture(t *testing.T, scripts, fixture, input string, corrupt b
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(input, githubBinary()), data, 0o755)
+	writeFile(t, filepath.Join(input, curlBinary()), data, 0o755)
 	version, err := os.ReadFile(filepath.Join(scripts, "cli-version.txt"))
 	if err != nil {
 		t.Fatal(err)
@@ -209,11 +214,11 @@ func installationPath(root string) string {
 	return filepath.Join(root, "rokadoc-cli", "bin", binaryName())
 }
 
-func githubBinary() string {
+func curlBinary() string {
 	if runtime.GOOS == "windows" {
-		return "gh.exe"
+		return "curl.exe"
 	}
-	return "gh"
+	return "curl"
 }
 
 func binaryName() string {
