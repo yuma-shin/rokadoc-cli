@@ -50,7 +50,13 @@ try {
         if ($checksums.Count -ne 1) {
             throw 'The release has no unique checksum for this package.'
         }
-        if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ine $checksums[0]) {
+        $algorithm = [Security.Cryptography.SHA256]::Create()
+        try {
+            $stream = [IO.File]::OpenRead($archivePath)
+            try { $digest = [BitConverter]::ToString($algorithm.ComputeHash($stream)).Replace('-', '') }
+            finally { $stream.Dispose() }
+        } finally { $algorithm.Dispose() }
+        if ($digest -ine $checksums[0]) {
             throw 'Package SHA-256 checksum mismatch.'
         }
 
