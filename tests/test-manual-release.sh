@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-base_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+repo_root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 temp_dir=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
 scratch=$(mktemp -d "$temp_dir/rokadoc-manual-release-test.XXXXXXXX")
 cleanup() {
@@ -32,7 +32,7 @@ git commit --quiet -m 'Fixture version 1.0.0'
 initial=$(git rev-parse HEAD)
 git push --quiet origin HEAD:refs/heads/main
 
-release="$base_dir/manual-release.sh"
+release="$repo_root/.github/scripts/manual-release.sh"
 
 # Tagging the current version pushes the tag without adding an empty version commit.
 out1="$scratch/out1.txt"

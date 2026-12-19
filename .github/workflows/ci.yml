@@ -60,8 +60,8 @@ jobs:
           sh -n plugins/rokadoc/skills/rokadoc/scripts/ensure-cli.sh
       - name: Check release version and tag automation
         run: |
-          bash .github/scripts/test-renovate-release.sh
-          bash .github/scripts/test-manual-release.sh
+          bash tests/test-renovate-release.sh
+          bash tests/test-manual-release.sh
 
   build:
     name: Build all platforms
