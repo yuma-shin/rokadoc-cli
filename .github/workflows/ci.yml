@@ -1,12 +1,10 @@
-name: CI/CD
+name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
-  release:
-    types: [published]
+  workflow_call:
 
 permissions:
   contents: read
@@ -28,18 +26,44 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.10'
       - name: Verify dependencies
         run: |
           go mod download
           go mod verify
       - name: Run CLI specification tests
         run: go test -count=1 ./...
+      - name: Run setup specification tests
+        run: python -B -m unittest discover -s tests -v
       - name: Run go vet
         run: go vet ./...
 
+  analyze:
+    name: Static analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Run Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Check for known Go vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Check GitHub Actions workflows and release script
+        run: |
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/ci.yml .github/workflows/publish.yml
+          bash -n .github/scripts/publish-release.sh
+
   build:
     name: Build all platforms
-    needs: verify
+    needs: [verify, analyze]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -59,6 +83,10 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS)
           (cd dist/packages && sha256sum --check SHA256SUMS)
           version=$(./dist/rokadoc-cli-linux-amd64 version)
+          if [[ $(jq -er '.version' plugins/rokadoc/plugin.json) != "$version" ]]; then
+            echo 'The plugin version must match the CLI version used by the setup script.' >&2
+            exit 1
+          fi
           if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "v$version" ]]; then
             echo 'The release tag must match the version printed by the CLI.' >&2
             exit 1
@@ -69,31 +97,3 @@ jobs:
           path: dist/packages/
           if-no-files-found: error
 
-  publish:
-    name: Deploy packages to GitHub Releases
-    if: github.event_name == 'release' || (github.event_name == 'push' && github.ref_type == 'tag')
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: rokadoc-release-${{ github.ref_name }}
-      cancel-in-progress: false
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: rokadoc-cli-packages
-          path: dist/packages
-      - name: Verify downloaded artifacts
-        working-directory: dist/packages
-        run: sha256sum --check SHA256SUMS
-      - name: Publish release assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          PUBLISHED_RELEASE_ID: ${{ github.event.release.id || '' }}
-        run: bash .github/scripts/publish-release.sh dist/packages

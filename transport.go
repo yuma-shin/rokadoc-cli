@@ -159,7 +159,7 @@ func streamEvents(body io.Reader, out io.Writer) error {
 		}
 		if value, ok := strings.CutPrefix(line, "data:"); ok {
 			if data.Len()+len(value) >= maxInputSize {
-				return errors.New("Agent Flow event exceeds 16 MiB")
+				return errors.New("the Agent Flow event exceeds 16 MiB")
 			}
 			data.WriteString(strings.TrimPrefix(value, " "))
 			data.WriteByte('\n')
@@ -182,8 +182,8 @@ func streamEvents(body io.Reader, out io.Writer) error {
 		case "interrupt":
 			return nil
 		case "error":
-			return errors.New("Agent Flow reported an error")
+			return errors.New("rokadoc reported an Agent Flow error")
 		}
 	}
-	return errors.New("Agent Flow stream ended before a completion or interrupt event")
+	return errors.New("the Agent Flow stream ended before a completion or interrupt event")
 }

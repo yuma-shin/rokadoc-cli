@@ -55,46 +55,24 @@ rokadoc-cli conversion pdf --space-name "設計" --conversion-id CONVERSION_ID -
 | 独自知識 | `knowledge list`、`create`、`update`、`delete` |
 | ワークフロープリセット | `workflow list`、`list-space`、`get` |
 | Agent Flow の実行・ファイル取得 | `workflow run`、`attachment`、`export` |
-| 公式 MCP サーバーのツール | `mcp tools`、`mcp call` |
 
-### Agent Flow と公式 MCP
+### Agent Flow
 
 `workflow get --preset-id PRESET_ID` で取得した `agent_nodes` と `edges` を使い、`message` などを加えた JSON オブジェクトを `workflow run --flow-json flow.json` に渡します。CLI が multipart の `encoded_flow` に変換し、SSE を逐次出力します。入力待ちの `interrupt` から再開するときは、同じ `chatlog_id` を `--form chatlog_id=CHATLOG_ID` で指定します。ファイルは `workflow attachment` または `workflow export` で取得できます。 [Agent Flow 実行 API](https://docs.rokadoc.ntt.com/docs/api/rokadoc-agent-api/agentflow)
 
-フォルダ、テーブル、通知など、公式の MCP サーバーが公開する操作は、実行時にツールとスキーマを取得できます。読み取り専用の注釈がないツールを呼び出すときは `--allow-write` が必要です。`--space-id` または `--space-name` でスペース専用の MCP エンドポイントを選べます。 [rokadoc 公式 MCP サーバー](https://docs.rokadoc.ntt.com/docs/api/rokadoc-mcp)
+## CLI と Skill プラグインの共通セットアップ
 
-```text
-rokadoc-cli mcp tools --space-name "設計"
-rokadoc-cli mcp call --space-name "設計" --tool list_folders
-rokadoc-cli mcp call --tool TOOL_NAME --args-file arguments.json --allow-write
-```
+Python 3.10 以降と、使用するクライアントを用意し、このリポジトリのディレクトリで対応するコマンドを1つ実行します。
 
-## Skill プラグインのインストール
+| クライアント | Windows | macOS・Linux |
+| --- | --- | --- |
+| GitHub Copilot CLI | `py -3 setup-rokadoc.py copilot` | `python3 setup-rokadoc.py copilot` |
+| Claude Code | `py -3 setup-rokadoc.py claude` | `python3 setup-rokadoc.py claude` |
+| Codex | `py -3 setup-rokadoc.py codex` | `python3 setup-rokadoc.py codex` |
 
-認証済みのバイナリを `PATH` に置いたうえで、このディレクトリを起点に、利用する CLI のコマンドを実行します。インストール後は新しいセッションを開き、「rokadoc の設計スペースで利用手順を探して」のように依頼できます。
+セットアップは `PATH` とユーザー内の保存先を確認し、既存の `rokadoc-cli` があればそのまま使います。見つからない場合は、プラグインと同じバージョンの配布パッケージを GitHub Releases から取得し、SHA-256 チェックサムを照合してから実行ファイルを保存します。非公開リポジトリから取得する場合は、アクセス権のあるアカウントで `gh auth login` を実行しておいてください。ローカルでビルドしたパッケージを使う場合は、セットアップコマンドの末尾に `--package-dir dist/packages` を付けます。
 
-**GitHub Copilot CLI** · [プラグインのコマンドリファレンス](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference)
-
-```text
-copilot plugin marketplace add ./
-copilot plugin install rokadoc@rokadoc-tools
-```
-
-**Claude Code** · [プラグインのインストールと管理](https://code.claude.com/docs/en/plugins/install)
-
-```text
-claude plugin marketplace add ./
-claude plugin install rokadoc@rokadoc-tools
-```
-
-**Codex** · [ローカルマーケットプレイスの構成](https://developers.openai.com/plugins/build/plugins)
-
-```text
-codex plugin marketplace add ./
-codex plugin add rokadoc@rokadoc-tools
-```
-
-対話 UI からインストールする場合は、マーケットプレイスを追加した後、Codex CLI の `/plugins` で `rokadoc-tools` の `rokadoc` を選びます。
+保存先は Windows で `%LOCALAPPDATA%\rokadoc-cli\bin\rokadoc-cli.exe`、macOS と Linux で `~/.local/bin/rokadoc-cli` です。Skill は `PATH` またはこの保存先を参照します。端末から直接呼ぶ場合は、セットアップが表示したパスも使えます。登録後は `rokadoc-cli auth login` を対話端末で実行し、クライアントの新しいセッションで Skill を使えます。
 
 ## ソースからビルド
 
@@ -110,9 +88,9 @@ go run ./internal/release
 
 ## 仕様テストとリリース
 
-`go test -count=1 ./...` は CLI をサブプロセスで起動し、ローカルの HTTPS サーバーで REST API のメソッド、パス、認証、パラメータの形式を検証します。標準出力、終了コード、ダウンロード失敗時のファイル保護、SSE の終端、および公式 MCP の呼び出しも確認します。テスト用の接続先と資格情報を使うため、rokadoc アカウントや OS キーリングの設定は不要です。
+`go test -count=1 ./...` は CLI をサブプロセスで起動し、ローカルの HTTPS サーバーで REST API のメソッド、パス、認証、パラメータの形式を検証します。標準出力、終了コード、ダウンロード失敗時のファイル保護、SSE の終端も確認します。テスト用の接続先と資格情報を使うため、rokadoc アカウントや OS キーリングの設定は不要です。`python -B -m unittest discover -s tests -v` は共通セットアップの仕様を検証します。
 
-GitHub Actions は PR、`main` や `v*` タグへのプッシュ、リリース公開時に Windows・macOS・Linux 上のテストと `go vet` を実行します。成功すると全6種類の配布パッケージとチェックサムを Actions のアーティファクトに保存します。
+`CI` ワークフローは PR と `main` へのプッシュで、Windows・macOS・Linux のテストと `go vet`、Staticcheck、Go の既知脆弱性検査、ワークフローの静的検査を実行します。成功すると6種類の配布パッケージとチェックサムを Actions のアーティファクトに保存します。`Publish` はリリース専用の別ワークフローで、同じ CI を呼び出して検証・ビルドが成功した成果物を使います。
 
 - GitHub の Releases 画面でリリースを公開すると、そのタグをビルドして公開済みリリースの **Assets** にパッケージと `SHA256SUMS` を追加します。プレリリースの公開も対象です。
 - `v*` タグをプッシュすると、パッケージ付きのリリースを自動公開します。該当タグにドラフトがある場合も、パッケージの添付後に公開します。タグは `rokadoc-cli version` の出力に `v` を付けた値にします。たとえば `0.1.0` のタグは `v0.1.0` です。タグのプッシュとリリース公開が重なった場合は、同じファイルを照合したうえで不足分だけを追加します。

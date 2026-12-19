@@ -105,8 +105,6 @@ func (c cli) run(ctx context.Context, args []string) error {
 		}
 	case "spaces id":
 		return c.runSpaceID(ctx, args)
-	case "mcp tools", "mcp call":
-		return c.runMCP(ctx, command, args)
 	}
 	for _, endpoint := range endpoints {
 		if endpoint.command == command {
@@ -127,8 +125,6 @@ func (c cli) help(group string) bool {
 		{"auth status", "Check for saved credentials"},
 		{"auth logout", "Remove saved credentials"},
 		{"spaces id", "Resolve an exact space name to its ID"},
-		{"mcp tools", "List tools and their input schemas on the official MCP server"},
-		{"mcp call", "Call a tool on the official MCP server"},
 	}
 	for _, e := range endpoints {
 		commands = append(commands, struct{ name, summary string }{e.command, e.summary})

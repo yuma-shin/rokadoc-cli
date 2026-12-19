@@ -30,11 +30,11 @@ func validateBaseURL(value string) (*url.URL, error) {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		u.ForceQuery || u.RawQuery != "" || strings.Contains(value, "#") ||
 		u.RawPath != "" || strings.ContainsAny(u.Path, "\\\r\n\t") {
-		return nil, errors.New("Base URL must be an HTTPS URL without credentials, query, or fragment")
+		return nil, errors.New("the base URL must use HTTPS and omit credentials, query, and fragment")
 	}
 	u.Path = strings.TrimSuffix(u.Path, "/")
 	if u.Path != "" && path.Clean(u.Path) != u.Path {
-		return nil, errors.New("Base URL contains an invalid path")
+		return nil, errors.New("the base URL contains an invalid path")
 	}
 	return u, nil
 }
@@ -96,7 +96,7 @@ func (c cli) readLogin() (credentials, error) {
 	base, err := terminal.ReadPassword("Base URL (Enter for " + defaultBaseURL + "): ")
 	if err != nil {
 		fmt.Fprint(c.errOut, "\r\n")
-		return credentials{}, errors.New("Base URL input interrupted")
+		return credentials{}, errors.New("input interrupted while reading the base URL")
 	}
 	if base == "" {
 		base = defaultBaseURL

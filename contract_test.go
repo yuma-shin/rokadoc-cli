@@ -20,8 +20,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -337,39 +335,18 @@ func TestAgentFlowTerminalEvents(t *testing.T) {
 	}
 }
 
-func TestMCPReadOnlyAndWriteContracts(t *testing.T) {
-	var writes atomic.Int32
-	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1.0.0"}, nil)
-	reply := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "fixture tool result"}}}
-	schema := map[string]any{"type": "object"}
-	mcpServer.AddTool(&mcp.Tool{Name: "list_folders", InputSchema: schema, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return reply, nil
-	})
-	mcpServer.AddTool(&mcp.Tool{Name: "change_folder", InputSchema: schema}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		writes.Add(1)
-		return reply, nil
-	})
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+func TestMCPCommandsAreUnavailable(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/mcp/spaces/space-123" || r.Header.Get("Authorization") != "Bearer "+fixtureKey || r.Header.Get("api-key") != "" {
-			t.Error("wrong MCP path or authentication scheme")
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		handler.ServeHTTP(w, r)
+		t.Errorf("command made an unexpected HTTP request to %s", r.URL.Path)
+		w.WriteHeader(http.StatusBadRequest)
 	}))
 	defer server.Close()
-	if result := invokeCLI(t, server, "mcp", "tools", "--space-id", spaceID); result.code != 0 || !strings.Contains(result.stdout, "list_folders") || !strings.Contains(result.stdout, "change_folder") {
-		t.Fatalf("MCP tool discovery failed: %+v", result)
+	if result := invokeCLI(t, server, "--help"); result.code != 0 || strings.Contains(result.stdout, "mcp") {
+		t.Fatalf("main help exposed an MCP command: %+v", result)
 	}
-	if result := invokeCLI(t, server, "mcp", "call", "--space-id", spaceID, "--tool", "list_folders"); result.code != 0 || !strings.Contains(result.stdout, "fixture tool result") {
-		t.Fatalf("MCP read-only call failed: %+v", result)
-	}
-	args := []string{"mcp", "call", "--space-id", spaceID, "--tool", "change_folder"}
-	if result := invokeCLI(t, server, args...); result.code != 2 || writes.Load() != 0 {
-		t.Fatalf("unauthorized MCP write: %+v, writes %d", result, writes.Load())
-	}
-	if result := invokeCLI(t, server, append(args, "--allow-write")...); result.code != 0 || writes.Load() != 1 {
-		t.Fatalf("authorized MCP write failed: %+v, writes %d", result, writes.Load())
+	for _, action := range []string{"tools", "call"} {
+		if result := invokeCLI(t, server, "mcp", action); result.code != 2 || result.stdout != "" {
+			t.Fatalf("mcp %s was not rejected as an unknown command: %+v", action, result)
+		}
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 )
@@ -21,11 +20,19 @@ func main() {
 }
 
 func build() error {
+	goBinary, err := exec.LookPath("go")
+	if err != nil {
+		return err
+	}
+	goRoot, err := goCommand(goBinary, nil, "env", "GOROOT").Output()
+	if err != nil {
+		return fmt.Errorf("locate Go license notices: %w", err)
+	}
 	const dist = "dist"
 	if err := os.MkdirAll(dist, 0o755); err != nil {
 		return err
 	}
-	modules := map[string]string{"Go": runtime.GOROOT()}
+	modules := map[string]string{"Go": strings.TrimSpace(string(goRoot))}
 	var sums strings.Builder
 	var binaries []string
 	for _, goos := range []string{"windows", "darwin", "linux"} {
@@ -37,13 +44,13 @@ func build() error {
 			}
 			output := filepath.Join(dist, name)
 			fmt.Println("Building", output)
-			cmd := goCommand(env, "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", output, ".")
+			cmd := goCommand(goBinary, env, "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", output, ".")
 			cmd.Stdout = os.Stdout
 			if err := cmd.Run(); err != nil {
 				return fmt.Errorf("build %s: %w", name, err)
 			}
 			const format = `{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}{{"\t"}}{{.Module.Dir}}{{end}}{{end}}`
-			deps, err := goCommand(env, "list", "-deps", "-f", format, ".").Output()
+			deps, err := goCommand(goBinary, env, "list", "-deps", "-f", format, ".").Output()
 			if err != nil {
 				return fmt.Errorf("list dependencies for %s: %w", name, err)
 			}
@@ -69,12 +76,8 @@ func build() error {
 	return packageBinaries(dist, binaries)
 }
 
-func goCommand(env []string, args ...string) *exec.Cmd {
-	name := "go"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin", name), args...)
+func goCommand(binary string, env []string, args ...string) *exec.Cmd {
+	cmd := exec.Command(binary, args...)
 	cmd.Env = env
 	cmd.Stderr = os.Stderr
 	return cmd
