@@ -8,7 +8,32 @@ rokadoc は、PDF や Office ファイルなどを解析し、本文や図表を
 
 ## インストールと認証
 
-[GitHub Releases](https://github.com/yuma-shin/rokadoc-cli/releases) の **Assets** から、OS と CPU に合うパッケージを選びます。Windows は ZIP、macOS と Linux は tar.gz です。展開した `rokadoc-cli`（Windows は `rokadoc-cli.exe`）を `PATH` の通ったディレクトリに置きます。パッケージは Assets の `SHA256SUMS` で検証できます。
+以下のいずれかの方法でインストールします。インストーラーは最新のリリースを HTTPS で取得し、`SHA256SUMS` で SHA-256 を検証してから配置します。
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://raw.githubusercontent.com/yuma-shin/rokadoc-cli/main/install.ps1 | iex
+```
+
+`%LOCALAPPDATA%\rokadoc-cli\bin\rokadoc-cli.exe` に配置し、ユーザー環境変数 `Path` と現在のセッションに自動で追加します。
+
+**macOS・Linux (Homebrew)**
+
+```sh
+brew install yuma-shin/tap/rokadoc-cli
+```
+
+**macOS・Linux (Shell)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yuma-shin/rokadoc-cli/main/install.sh | sh
+```
+
+`~/.local/bin/rokadoc-cli`（`XDG_DATA_HOME` を絶対パスで設定している場合は `$XDG_DATA_HOME/rokadoc-cli/bin/rokadoc-cli`）に配置し、未登録であれば利用中シェルの設定ファイルへ `PATH` を追記します。
+
+- 特定バージョンを指定する場合は環境変数 `ROKADOC_VERSION=1.0.0` を設定して実行します。`PATH` の自動追記を抑止する場合は `ROKADOC_NO_MODIFY_PATH=1` を指定します。
+- 手動で導入する場合は、[GitHub Releases](https://github.com/yuma-shin/rokadoc-cli/releases) の **Assets** から OS と CPU に合うパッケージ（Windows は ZIP、macOS と Linux は tar.gz）を取得し、Assets の `SHA256SUMS` で検証したうえで `rokadoc-cli`（Windows は `rokadoc-cli.exe`）を `PATH` の通ったディレクトリに置きます。
 
 ```text
 rokadoc-cli auth login

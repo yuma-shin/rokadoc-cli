@@ -40,3 +40,52 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: bash .github/scripts/publish-release.sh dist/packages
+
+  homebrew:
+    name: Update Homebrew tap formula
+    needs: [ci, publish]
+    if: "!contains(github.ref_name, '-')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: rokadoc-homebrew-tap
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: rokadoc-cli-packages
+          path: dist/packages
+      - name: Verify downloaded artifacts
+        working-directory: dist/packages
+        run: sha256sum --check SHA256SUMS
+      - name: Generate GitHub App token for Homebrew tap
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: homebrew-tap
+          permission-contents: write
+      - name: Prepare Homebrew tap checkout
+        env:
+          TAP_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAP_REPO: ${{ github.repository_owner }}/homebrew-tap
+        run: |
+          mkdir -p homebrew-tap
+          git -C homebrew-tap init --quiet -b main
+          git -C homebrew-tap remote add origin "https://github.com/$TAP_REPO.git"
+          basic=$(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 -w0)
+          git -C homebrew-tap config --local 'http.https://github.com/.extraheader' "AUTHORIZATION: basic $basic"
+          if git -C homebrew-tap ls-remote --exit-code --heads origin main >/dev/null 2>&1; then
+            git -C homebrew-tap fetch --quiet --depth=1 origin main
+            git -C homebrew-tap checkout --quiet -B main FETCH_HEAD
+          fi
+      - name: Update and push Homebrew formula
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: bash .github/scripts/update-homebrew-formula.sh "$RELEASE_TAG" dist/packages/SHA256SUMS homebrew-tap "$GITHUB_REPOSITORY"

@@ -30,7 +30,7 @@ GitHub リポジトリに [Mend Renovate GitHub App](https://github.com/apps/ren
 
 `main` ブランチを Ruleset で保護する場合、以下の設定が必要です。
 
-- **リリース用 GitHub App**: Repository permissions で **Contents: Read and write** のみを付与した専用 GitHub App を作成してこのリポジトリにインストールします。リポジトリの Variables に `RELEASE_APP_CLIENT_ID`（App の Client ID）、Secrets に `RELEASE_APP_PRIVATE_KEY`（秘密鍵 `.pem`）を登録し、`main`（およびタグ保護を使う場合は `v*` タグ）の Ruleset の Bypass リストにこの App を追加します。
+- **リリース用 GitHub App**: Repository permissions で **Contents: Read and write** のみを付与した専用 GitHub App を作成してこのリポジトリ（および Homebrew Tap 自動更新を行う場合は `yuma-shin/homebrew-tap`）にインストールします。リポジトリの Variables に `RELEASE_APP_CLIENT_ID`（App の Client ID）、Secrets に `RELEASE_APP_PRIVATE_KEY`（秘密鍵 `.pem`）を登録し、`main`（およびタグ保護を使う場合は `v*` タグ）の Ruleset の Bypass リストにこの App を追加します。
 - **Renovate 自動マージ**: `main` に 1 名以上の Approve 必須ルールを設定する場合、Approve 必須の Ruleset の Bypass リストにリポジトリ管理者（Repository admin）と Mend Renovate を追加します。CI 必須チェックを別 Ruleset に分けると、Renovate に Approve のみを免除しつつ CI 通過を GitHub 側でも強制できます。
 
 ## リリースとパッケージ公開
@@ -40,7 +40,7 @@ GitHub リポジトリに [Mend Renovate GitHub App](https://github.com/apps/ren
 - GitHub の **Actions** タブで **Release** を開き、ブランチに `main` を選んだうえで **Run workflow** から対象バージョン（例: `1.0.0`、`1.1.0-rc.1`）または `patch` / `minor` / `major` を指定して実行します。
 - 専用 GitHub App のトークンで `plugins/rokadoc/plugin.json`、各クライアント用マニフェスト、`.claude-plugin/marketplace.json`、`plugins/rokadoc/skills/rokadoc/scripts/cli-version.txt` を一括更新し、`main` と `v*` タグをまとめてプッシュします（指定バージョンが現在の `main` と同じ場合はコミットを追加せずタグのみプッシュします）。タグプッシュを契機に `Publish` が 1 回だけ自動起動します。
 
-`Publish` はリリース対象と同じタグで `CI` を呼び出します。3 OS の検証・ビルドに成功してから、6 種類の配布アーカイブと `SHA256SUMS` をリリースの **Assets** に添付します。
+`Publish` はリリース対象と同じタグで `CI` を呼び出します。3 OS の検証・ビルドに成功してから、6 種類の配布アーカイブと `SHA256SUMS` をリリースの **Assets** に添付します。安定版タグ（プレリリースでない `vMAJOR.MINOR.PATCH`）の場合は、続けて `yuma-shin/homebrew-tap` の `Formula/rokadoc-cli.rb` も専用 GitHub App トークンで自動更新します。
 
 - `v*` タグをプッシュした場合は、配布パッケージを添付してリリースを公開します。該当タグにドラフトがある場合は、そのドラフトを使用します。手動でタグを作る場合は、あらかじめ上記 5 ファイルを同じバージョンにそろえてからタグを作成します。
 - タグに対する公開ジョブだけを起動し直す場合は、`gh workflow run publish.yml --ref v1.0.0` のように既存のリリースタグを指定します。既に同じ内容で添付済みのファイルは再利用されます。

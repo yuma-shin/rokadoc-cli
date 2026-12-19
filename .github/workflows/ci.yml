@@ -57,11 +57,14 @@ jobs:
           bash -n .github/scripts/publish-release.sh
           bash -n .github/scripts/manual-release.sh
           bash -n .github/scripts/renovate-release.sh
+          bash -n .github/scripts/update-homebrew-formula.sh
+          sh -n install.sh
           sh -n plugins/rokadoc/skills/rokadoc/scripts/ensure-cli.sh
       - name: Check release version and tag automation
         run: |
           bash tests/test-renovate-release.sh
           bash tests/test-manual-release.sh
+          bash tests/test-homebrew-formula.sh
 
   build:
     name: Build all platforms
