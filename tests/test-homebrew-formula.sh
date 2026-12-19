@@ -13,10 +13,10 @@ trap cleanup EXIT
 
 script="$repo_root/.github/scripts/update-homebrew-formula.sh"
 
-# Create an empty bare remote and an uninitialized local tap checkout (first release).
-git init --quiet --bare "$scratch/tap-remote.git"
+# Create an empty bare SHA-256 remote and an uninitialized local tap checkout (first release).
+git init --quiet --bare --object-format=sha256 "$scratch/tap-remote.git"
 mkdir -p "$scratch/tap"
-git -C "$scratch/tap" init --quiet -b main
+git -C "$scratch/tap" init --quiet --object-format=sha256 -b main
 git -C "$scratch/tap" remote add origin "$scratch/tap-remote.git"
 
 sha_a=$(printf 'a%.0s' {1..64})

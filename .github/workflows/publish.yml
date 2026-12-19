@@ -76,10 +76,13 @@ jobs:
           TAP_TOKEN: ${{ steps.app-token.outputs.token }}
           TAP_REPO: ${{ github.repository_owner }}/homebrew-tap
         run: |
-          mkdir -p homebrew-tap
-          git -C homebrew-tap init --quiet -b main
-          git -C homebrew-tap remote add origin "https://github.com/$TAP_REPO.git"
           basic=$(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 -w0)
+          object_format=$(GIT_TRACE_PACKET=1 git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" \
+            ls-remote "https://github.com/$TAP_REPO.git" 2>&1 \
+            | awk '/object-format=sha256/ { fmt = "sha256" } END { print (fmt ? fmt : "sha1") }')
+          mkdir -p homebrew-tap
+          git -C homebrew-tap init --quiet --object-format="$object_format" -b main
+          git -C homebrew-tap remote add origin "https://github.com/$TAP_REPO.git"
           git -C homebrew-tap config --local 'http.https://github.com/.extraheader' "AUTHORIZATION: basic $basic"
           if git -C homebrew-tap ls-remote --exit-code --heads origin main >/dev/null 2>&1; then
             git -C homebrew-tap fetch --quiet --depth=1 origin main
