@@ -1,0 +1,13 @@
+{
+  "name": "rokadoc-tools",
+  "owner": { "name": "rokadoc-cli contributors" },
+  "metadata": { "description": "The local rokadoc-cli Skill plugin." },
+  "plugins": [
+    {
+      "name": "rokadoc",
+      "source": "./plugins/rokadoc",
+      "description": "Operate rokadoc through the local rokadoc-cli binary.",
+      "version": "0.1.0"
+    }
+  ]
+}

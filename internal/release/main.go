@@ -1,0 +1,122 @@
+// Command release builds the six supported binaries and collects their license notices.
+package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+)
+
+func main() {
+	if err := build(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func build() error {
+	const dist = "dist"
+	if err := os.MkdirAll(dist, 0o755); err != nil {
+		return err
+	}
+	modules := map[string]string{"Go": runtime.GOROOT()}
+	var sums strings.Builder
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		for _, arch := range []string{"amd64", "arm64"} {
+			env := append(os.Environ(), "GOOS="+goos, "GOARCH="+arch, "CGO_ENABLED=0")
+			name := "rokadoc-cli-" + goos + "-" + arch
+			if goos == "windows" {
+				name += ".exe"
+			}
+			output := filepath.Join(dist, name)
+			fmt.Println("Building", output)
+			cmd := goCommand(env, "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w", "-o", output, ".")
+			cmd.Stdout = os.Stdout
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("build %s: %w", name, err)
+			}
+			const format = `{{if .Module}}{{if not .Module.Main}}{{.Module.Path}}{{"\t"}}{{.Module.Dir}}{{end}}{{end}}`
+			deps, err := goCommand(env, "list", "-deps", "-f", format, ".").Output()
+			if err != nil {
+				return fmt.Errorf("list dependencies for %s: %w", name, err)
+			}
+			for _, line := range strings.Split(string(deps), "\n") {
+				if module, dir, ok := strings.Cut(line, "\t"); ok {
+					modules[module] = strings.TrimSpace(dir)
+				}
+			}
+			digest, err := checksum(output)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(&sums, "%x  %s\n", digest, name)
+		}
+	}
+	if err := writeNotices(filepath.Join(dist, "THIRD-PARTY-NOTICES.txt"), modules); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dist, "SHA256SUMS"), []byte(sums.String()), 0o644)
+}
+
+func goCommand(env []string, args ...string) *exec.Cmd {
+	name := "go"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin", name), args...)
+	cmd.Env = env
+	cmd.Stderr = os.Stderr
+	return cmd
+}
+
+func checksum(path string) ([]byte, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return nil, err
+	}
+	return hash.Sum(nil), nil
+}
+
+func writeNotices(path string, modules map[string]string) error {
+	names := make([]string, 0, len(modules))
+	for name := range modules {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var notices strings.Builder
+	for _, name := range names {
+		entries, err := os.ReadDir(modules[name])
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, entry := range entries {
+			filename := entry.Name()
+			prefix, _, _ := strings.Cut(strings.ToUpper(filename), ".")
+			if entry.IsDir() || prefix != "LICENSE" && prefix != "LICENCE" && prefix != "COPYING" && prefix != "NOTICE" && prefix != "PATENTS" {
+				continue
+			}
+			content, err := os.ReadFile(filepath.Join(modules[name], filename))
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(&notices, "\n===== %s / %s =====\n\n%s\n", name, filename, content)
+			found = true
+		}
+		if !found {
+			return fmt.Errorf("no license notice found for %s", name)
+		}
+	}
+	return os.WriteFile(path, []byte(notices.String()), 0o644)
+}
