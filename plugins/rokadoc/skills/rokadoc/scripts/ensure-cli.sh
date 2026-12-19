@@ -46,11 +46,11 @@ if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]
 fi
 
 umask 077
-mkdir -p -- "$install_dir"
+mkdir -p "$install_dir"
 stage=$(mktemp -d "$install_dir/.rokadoc-cli.XXXXXXXX")
 cleanup() {
-  rm -f -- "$stage/$package" "$stage/SHA256SUMS" "$stage/rokadoc-cli"
-  rmdir -- "$stage" 2>/dev/null || true
+  rm -f "$stage/$package" "$stage/SHA256SUMS" "$stage/rokadoc-cli"
+  rmdir "$stage" 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -74,8 +74,8 @@ fi
 # Write only the binary data to a destination selected by the installer.
 tar -xOzf "$stage/$package" rokadoc-cli > "$stage/rokadoc-cli"
 [ -s "$stage/rokadoc-cli" ] || fail 'The package has no CLI binary.'
-chmod 755 -- "$stage/rokadoc-cli"
-if ! ln -- "$stage/rokadoc-cli" "$install_dir" 2>/dev/null; then
+chmod 755 "$stage/rokadoc-cli"
+if ! ln "$stage/rokadoc-cli" "$install_dir" 2>/dev/null; then
   [ -f "$binary" ] && [ -x "$binary" ] || fail 'Could not install the CLI into the user directory.'
 fi
 printf '%s\n' "$binary"
