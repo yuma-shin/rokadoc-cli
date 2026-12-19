@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-base_dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
+repo_root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 temp_dir=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
 scratch=$(mktemp -d "$temp_dir/rokadoc-release-test.XXXXXXXX")
 cleanup() {
@@ -34,7 +34,7 @@ git push --quiet origin HEAD:refs/heads/main
 git commit --quiet --allow-empty -m 'Merge Renovate update'
 merged=$(git rev-parse HEAD)
 git push --quiet origin HEAD:refs/heads/main
-release="$base_dir/renovate-release.sh"
+release="$repo_root/.github/scripts/renovate-release.sh"
 out1="$scratch/out1.txt"
 [[ $(bash "$release" 17 "$merged" "$out1") == v2.8.0 ]]
 [[ $(cat "$out1") == $'tag=v2.8.0\npushed=true' ]]
