@@ -26,17 +26,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: '3.10'
       - name: Verify dependencies
         run: |
           go mod download
           go mod verify
-      - name: Run CLI specification tests
+      - name: Run CLI and Skill installer specification tests
         run: go test -count=1 ./...
-      - name: Run setup specification tests
-        run: python -B -m unittest discover -s tests -v
       - name: Run go vet
         run: go vet ./...
 
@@ -60,6 +55,7 @@ jobs:
         run: |
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/ci.yml .github/workflows/publish.yml
           bash -n .github/scripts/publish-release.sh
+          sh -n plugins/rokadoc/skills/rokadoc/scripts/ensure-cli.sh
 
   build:
     name: Build all platforms
@@ -83,8 +79,9 @@ jobs:
           (cd dist && sha256sum --check SHA256SUMS)
           (cd dist/packages && sha256sum --check SHA256SUMS)
           version=$(./dist/rokadoc-cli-linux-amd64 version)
-          if [[ $(jq -er '.version' plugins/rokadoc/plugin.json) != "$version" ]]; then
-            echo 'The plugin version must match the CLI version used by the setup script.' >&2
+          skill_version=$(tr -d '\r\n' < plugins/rokadoc/skills/rokadoc/scripts/cli-version.txt)
+          if [[ "$skill_version" != "$version" || $(jq -er '.version' plugins/rokadoc/plugin.json) != "$version" ]]; then
+            echo 'The plugin, Skill installer, and CLI versions must match.' >&2
             exit 1
           fi
           if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "v$version" ]]; then

@@ -60,19 +60,19 @@ rokadoc-cli conversion pdf --space-name "設計" --conversion-id CONVERSION_ID -
 
 `workflow get --preset-id PRESET_ID` で取得した `agent_nodes` と `edges` を使い、`message` などを加えた JSON オブジェクトを `workflow run --flow-json flow.json` に渡します。CLI が multipart の `encoded_flow` に変換し、SSE を逐次出力します。入力待ちの `interrupt` から再開するときは、同じ `chatlog_id` を `--form chatlog_id=CHATLOG_ID` で指定します。ファイルは `workflow attachment` または `workflow export` で取得できます。 [Agent Flow 実行 API](https://docs.rokadoc.ntt.com/docs/api/rokadoc-agent-api/agentflow)
 
-## CLI と Skill プラグインの共通セットアップ
+## Skill プラグインのインストール
 
-Python 3.10 以降と、使用するクライアントを用意し、このリポジトリのディレクトリで対応するコマンドを1つ実行します。
+このリポジトリのディレクトリで、利用するクライアントの標準コマンドを実行します。
 
-| クライアント | Windows | macOS・Linux |
+| クライアント | マーケットプレイス登録 | プラグイン導入 |
 | --- | --- | --- |
-| GitHub Copilot CLI | `py -3 setup-rokadoc.py copilot` | `python3 setup-rokadoc.py copilot` |
-| Claude Code | `py -3 setup-rokadoc.py claude` | `python3 setup-rokadoc.py claude` |
-| Codex | `py -3 setup-rokadoc.py codex` | `python3 setup-rokadoc.py codex` |
+| GitHub Copilot CLI | `copilot plugin marketplace add ./` | `copilot plugin install rokadoc@rokadoc-tools` |
+| Claude Code | `claude plugin marketplace add ./` | `claude plugin install rokadoc@rokadoc-tools` |
+| Codex | `codex plugin marketplace add ./` | `codex plugin add rokadoc@rokadoc-tools` |
 
-セットアップは `PATH` とユーザー内の保存先を確認し、既存の `rokadoc-cli` があればそのまま使います。見つからない場合は、プラグインと同じバージョンの配布パッケージを GitHub Releases から取得し、SHA-256 チェックサムを照合してから実行ファイルを保存します。非公開リポジトリから取得する場合は、アクセス権のあるアカウントで `gh auth login` を実行しておいてください。ローカルでビルドしたパッケージを使う場合は、セットアップコマンドの末尾に `--package-dir dist/packages` を付けます。
+新しいセッションで rokadoc の検索などを依頼すると、Skill が `rokadoc-cli` を確認します。既存の CLI があれば再利用します。未導入の場合は、Skill に同梱した PowerShell またはシェルスクリプトが対応するバージョンの配布パッケージを GitHub Releases から取得し、SHA-256 を照合してからユーザー領域にインストールします。ダウンロードには、リポジトリにアクセスできるアカウントで `gh auth login` を済ませた GitHub CLI が必要です。
 
-保存先は Windows で `%LOCALAPPDATA%\rokadoc-cli\bin\rokadoc-cli.exe`、macOS と Linux で `~/.local/bin/rokadoc-cli` です。Skill は `PATH` またはこの保存先を参照します。端末から直接呼ぶ場合は、セットアップが表示したパスも使えます。登録後は `rokadoc-cli auth login` を対話端末で実行し、クライアントの新しいセッションで Skill を使えます。
+保存先は Windows で `%LOCALAPPDATA%\rokadoc-cli\bin\rokadoc-cli.exe`、macOS・Linux で `~/.local/bin/rokadoc-cli` です。macOS・Linux で `XDG_DATA_HOME` を絶対パスに設定している場合は、その配下の `rokadoc-cli/bin/rokadoc-cli` に保存します。初回の rokadoc 認証は、Skill が案内する `auth login` を対話端末で実行します。
 
 ## ソースからビルド
 
@@ -88,7 +88,7 @@ go run ./internal/release
 
 ## 仕様テストとリリース
 
-`go test -count=1 ./...` は CLI をサブプロセスで起動し、ローカルの HTTPS サーバーで REST API のメソッド、パス、認証、パラメータの形式を検証します。標準出力、終了コード、ダウンロード失敗時のファイル保護、SSE の終端も確認します。テスト用の接続先と資格情報を使うため、rokadoc アカウントや OS キーリングの設定は不要です。`python -B -m unittest discover -s tests -v` は共通セットアップの仕様を検証します。
+`go test -count=1 ./...` は CLI をサブプロセスで起動し、ローカルの HTTPS サーバーで REST API のメソッド、パス、認証、パラメータの形式を検証します。標準出力、終了コード、ダウンロード失敗時のファイル保護、SSE の終端も確認します。Skill に同梱したスクリプトについては、既存 CLI の再利用、初回導入、チェックサム不一致時の拒否を検証します。テストにはローカルのフィクスチャを使うため、rokadoc や GitHub のアカウント設定は不要です。
 
 `CI` ワークフローは PR と `main` へのプッシュで、Windows・macOS・Linux のテストと `go vet`、Staticcheck、Go の既知脆弱性検査、ワークフローの静的検査を実行します。成功すると6種類の配布パッケージとチェックサムを Actions のアーティファクトに保存します。`Publish` はリリース専用の別ワークフローで、同じ CI を呼び出して検証・ビルドが成功した成果物を使います。
 

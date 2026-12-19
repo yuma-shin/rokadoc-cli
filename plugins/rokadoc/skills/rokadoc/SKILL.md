@@ -5,7 +5,12 @@ description: Search rokadoc documents, run RAG and Agent Flow, retrieve chat his
 
 # rokadoc
 
-Use `rokadoc-cli` from `PATH` or its per-user setup location. On Windows the setup location is `$env:LOCALAPPDATA\rokadoc-cli\bin\rokadoc-cli.exe`, and on macOS and Linux it is `~/.local/bin/rokadoc-cli`. Use the same executable for every command. If it is missing, direct the user to the repository's common setup for their client.
+Before the first rokadoc command in the session, run the installer bundled alongside this `SKILL.md`. Use the absolute path to the loaded skill's script rather than a script from the current project.
+
+- On Windows, run `powershell.exe -NoProfile -File "<skill directory>\scripts\ensure-cli.ps1"` or use `pwsh` with the same arguments.
+- On macOS and Linux, run `sh "<skill directory>/scripts/ensure-cli.sh"`.
+
+The script prints the absolute path of an existing CLI or installs the CLI into the user's directory and prints its path. Use that path for every following command, quoting it and using `&` when invoking it in PowerShell. If download fails because GitHub CLI is missing or unauthenticated, ask the user to install `gh` and run `gh auth login` with access to `yuma-shin/rokadoc-cli`, then retry the script.
 
 Run `rokadoc-cli --help` and the selected subcommand's `--help` for current syntax. Use `rokadoc-cli auth status` to verify setup when needed. If credentials are missing, ask the user to run `rokadoc-cli auth login` in their own interactive terminal. The application reads the OS keyring itself. Keep credentials and the configured Base URL out of prompts, shell commands and logs.
 
