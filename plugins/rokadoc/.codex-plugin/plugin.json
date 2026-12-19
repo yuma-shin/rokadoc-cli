@@ -1,6 +1,6 @@
 {
   "name": "rokadoc",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Use rokadoc-cli to search, convert, and manage documents and workflows.",
   "skills": "./skills/"
 }

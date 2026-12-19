@@ -7,7 +7,7 @@
       "name": "rokadoc",
       "source": "./plugins/rokadoc",
       "description": "Operate rokadoc through the local rokadoc-cli binary.",
-      "version": "0.1.0"
+      "version": "1.0.0"
     }
   ]
 }

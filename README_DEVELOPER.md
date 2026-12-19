@@ -26,16 +26,23 @@ go run ./internal/release
 
 GitHub リポジトリに [Mend Renovate GitHub App](https://github.com/apps/renovate) をインストールすると、`renovate.json5` が使われます。Renovate が CI の成功を確認してから PR をマージします。プラットフォーム側の自動マージ設定を使わず、Renovate の次回実行時にマージします。 [Renovate の自動マージ仕様](https://docs.renovatebot.com/key-concepts/automerge/)
 
-同一リポジトリの `renovate[bot]` が作成した `renovate/` ブランチの PR が `main` にマージされると、`Release Renovate updates` が対象 PR の最終コミットに対応する `CI` の成功を再確認します。現在のバージョンからマイナーを 1 上げ、パッチを `0` に戻します。たとえば `0.1.3` の次は `0.2.0` です。CLI とプラグインのバージョンを同じコミットで更新し、`main` とタグをまとめてプッシュした後、`Publish` をそのタグで起動します。リリース準備を再実行した場合は、同じ PR 用のコミットとタグを再利用します。
+同一リポジトリの `renovate[bot]` が作成した `renovate/` ブランチの PR が `main` にマージされると、`Release Renovate updates` が対象 PR の最終コミットに対応する `CI` の成功を再確認します。現在のバージョンからマイナーを 1 上げ、パッチを `0` に戻します。たとえば `0.1.3` の次は `0.2.0` です。CLI とプラグインのバージョンを同じコミットで更新し、専用 GitHub App のトークンで `main` と `v*` タグをまとめてプッシュします。新規にタグをプッシュした場合はタグプッシュを契機に `Publish` が自動起動し、リリース準備を再実行して既存のコミット・タグを再利用した場合のみワークフローから `Publish` を起動します。
 
-リリース準備には、対象リポジトリの `GITHUB_TOKEN` で `main` にバージョンコミットを追加し、`v*` タグを作成できることが必要です。リリース公開には Actions を起動する権限と Releases への書き込み権限を使います。リポジトリのルールで `main` やタグへのプッシュを制限している場合は、リリース準備ジョブの失敗内容を確認してください。
+`main` ブランチを Ruleset で保護する場合、以下の設定が必要です。
+
+- **リリース用 GitHub App**: Repository permissions で **Contents: Read and write** のみを付与した専用 GitHub App を作成してこのリポジトリにインストールします。リポジトリの Variables に `RELEASE_APP_CLIENT_ID`（App の Client ID）、Secrets に `RELEASE_APP_PRIVATE_KEY`（秘密鍵 `.pem`）を登録し、`main`（およびタグ保護を使う場合は `v*` タグ）の Ruleset の Bypass リストにこの App を追加します。
+- **Renovate 自動マージ**: `main` に 1 名以上の Approve 必須ルールを設定する場合、Approve 必須の Ruleset の Bypass リストにリポジトリ管理者（Repository admin）と Mend Renovate を追加します。CI 必須チェックを別 Ruleset に分けると、Renovate に Approve のみを免除しつつ CI 通過を GitHub 側でも強制できます。
 
 ## リリースとパッケージ公開
 
+`Release` ワークフロー（手動実行）を使うと、バージョン定義 5 ファイルの更新からタグ作成・公開までをまとめて自動実行できます。
+
+- GitHub の **Actions** タブで **Release** を開き、ブランチに `main` を選んだうえで **Run workflow** から対象バージョン（例: `1.0.0`、`1.1.0-rc.1`）または `patch` / `minor` / `major` を指定して実行します。
+- 専用 GitHub App のトークンで `plugins/rokadoc/plugin.json`、各クライアント用マニフェスト、`.claude-plugin/marketplace.json`、`plugins/rokadoc/skills/rokadoc/scripts/cli-version.txt` を一括更新し、`main` と `v*` タグをまとめてプッシュします（指定バージョンが現在の `main` と同じ場合はコミットを追加せずタグのみプッシュします）。タグプッシュを契機に `Publish` が 1 回だけ自動起動します。
+
 `Publish` はリリース対象と同じタグで `CI` を呼び出します。3 OS の検証・ビルドに成功してから、6 種類の配布アーカイブと `SHA256SUMS` をリリースの **Assets** に添付します。
 
-- GitHub の Releases 画面でリリースを公開した場合は、そのタグをビルドして公開済みリリースへ添付します。プレリリースにも対応します。
-- `v*` タグをプッシュした場合は、配布パッケージを添付してリリースを公開します。該当タグにドラフトがある場合は、そのドラフトを使用します。手動リリースでは、メインのプラグインマニフェスト、各クライアント用マニフェスト、マーケットプレイスのプラグイン項目、`plugins/rokadoc/skills/rokadoc/scripts/cli-version.txt` を同じバージョンにそろえてからタグを作成します。
-- タグに対する公開ジョブだけを起動し直す場合は、`gh workflow run publish.yml --ref v0.2.0` のように既存のリリースタグを指定します。既に同じ内容で添付済みのファイルは再利用されます。
+- `v*` タグをプッシュした場合は、配布パッケージを添付してリリースを公開します。該当タグにドラフトがある場合は、そのドラフトを使用します。手動でタグを作る場合は、あらかじめ上記 5 ファイルを同じバージョンにそろえてからタグを作成します。
+- タグに対する公開ジョブだけを起動し直す場合は、`gh workflow run publish.yml --ref v1.0.0` のように既存のリリースタグを指定します。既に同じ内容で添付済みのファイルは再利用されます。
 
 [Immutable releases](https://docs.github.com/en/repositories/releasing-projects-on-github/immutable-releases) が有効な場合は、タグをプッシュしてリリースを作成してください。公開前にパッケージを添付できます。

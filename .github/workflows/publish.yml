@@ -3,8 +3,6 @@ name: Publish
 on:
   push:
     tags: ['v*']
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -41,5 +39,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
-          PUBLISHED_RELEASE_ID: ${{ github.event.release.id || '' }}
         run: bash .github/scripts/publish-release.sh dist/packages

@@ -40,7 +40,16 @@ bump_version() {
 [[ ${2:-} =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || fail 'a valid merged commit is required'
 pr=$1
 merged=$2
+output_file=${3:-}
 [[ -z $(git status --porcelain) ]] || fail 'a clean automation checkout is required'
+
+emit_result() {
+  local tag=$1 pushed=$2
+  if [[ -n "$output_file" ]]; then
+    printf 'tag=%s\npushed=%s\n' "$tag" "$pushed" >> "$output_file"
+  fi
+  printf '%s\n' "$tag"
+}
 
 for attempt in 1 2 3; do
   git fetch --quiet --tags origin main
@@ -53,7 +62,7 @@ for attempt in 1 2 3; do
     tag="v$version"
     [[ $(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") == "$existing" ]] ||
       fail "tag $tag does not match the existing release commit"
-    printf '%s\n' "$tag"
+    emit_result "$tag" false
     exit 0
   fi
 
@@ -67,7 +76,7 @@ for attempt in 1 2 3; do
   git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
     commit --quiet -m "Release $tag after Renovate #$pr" -m "Renovate-PR: #$pr"
   if git push --atomic origin HEAD:refs/heads/main "HEAD:refs/tags/$tag" >&2; then
-    printf '%s\n' "$tag"
+    emit_result "$tag" true
     exit 0
   fi
   printf 'Renovate release: could not push %s (attempt %s of 3).\n' "$tag" "$attempt" >&2

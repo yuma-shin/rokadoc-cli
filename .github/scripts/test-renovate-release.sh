@@ -35,7 +35,9 @@ git commit --quiet --allow-empty -m 'Merge Renovate update'
 merged=$(git rev-parse HEAD)
 git push --quiet origin HEAD:refs/heads/main
 release="$base_dir/renovate-release.sh"
-[[ $(bash "$release" 17 "$merged") == v2.8.0 ]]
+out1="$scratch/out1.txt"
+[[ $(bash "$release" 17 "$merged" "$out1") == v2.8.0 ]]
+[[ $(cat "$out1") == $'tag=v2.8.0\npushed=true' ]]
 git fetch --quiet --tags origin
 [[ $(git rev-parse origin/main) == "$(git rev-parse 'v2.8.0^{commit}')" ]]
 [[ $(git show "v2.8.0:$version") == 2.8.0 ]]
@@ -45,7 +47,9 @@ done
 [[ $(git show "v2.8.0:$marketplace" | jq -r '[.plugins[].version] | join(",")') == '2.8.0,3.0.0' ]]
 
 before=$(git rev-parse origin/main)
-[[ $(bash "$release" 17 "$merged") == v2.8.0 ]]
+out2="$scratch/out2.txt"
+[[ $(bash "$release" 17 "$merged" "$out2") == v2.8.0 ]]
+[[ $(cat "$out2") == $'tag=v2.8.0\npushed=false' ]]
 [[ $(git rev-parse origin/main) == "$before" ]]
 [[ $(git tag --list) == v2.8.0 ]]
 
