@@ -1,5 +1,5 @@
 {
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended"],
   automerge: true,
   automergeType: "pr",
@@ -8,4 +8,8 @@
   ignoreTests: false,
   internalChecksAsSuccess: false,
   rebaseWhen: "behind-base-branch",
+  labels: ["dependencies"],
+  minimumReleaseAge: "7 days",
+  minimumReleaseAgeBehaviour: "timestamp-optional",
+  groupName: "all dependencies",
 }
