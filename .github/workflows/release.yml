@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Target version (e.g. 1.1.0, 1.1.0-rc.1) or bump keyword (patch, minor, major)'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  release:
+    name: Update version and push release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: rokadoc-manual-release
+      cancel-in-progress: false
+    steps:
+      - name: Ensure release runs from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo 'Manual releases must be triggered from the main branch.' >&2
+          exit 1
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Update version files and push tag
+        id: tag
+        env:
+          TARGET_VERSION: ${{ inputs.version }}
+        run: bash .github/scripts/manual-release.sh "$TARGET_VERSION" "$GITHUB_OUTPUT" > /dev/null
