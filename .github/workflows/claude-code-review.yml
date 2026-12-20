@@ -18,6 +18,10 @@ jobs:
     #   github.event.pull_request.user.login == 'new-developer' ||
     #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
 
+    # claude-code-action rejects pull requests opened by bots. Renovate's
+    # updates are verified by CI, and Renovate counts a skipped check as
+    # passing, so its automerge and release flow keep working.
+    if: github.event.pull_request.user.login != 'renovate[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
