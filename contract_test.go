@@ -46,6 +46,9 @@ func TestMain(m *testing.M) {
 		app := cli{out: os.Stdout, stdoutIsTerminal: os.Getenv("ROKADOC_SPEC_TERMINAL") == "true", errOut: os.Stderr, http: client, load: func() (credentials, error) {
 			return credentials{BaseURL: os.Getenv("ROKADOC_SPEC_URL"), APIKey: fixtureKey}, nil
 		}}
+		if dir := os.Getenv("ROKADOC_SPEC_STORE"); dir != "" {
+			configureSpecStore(&app, dir)
+		}
 		os.Exit(runCommand(context.Background(), app, os.Args[2:]))
 	}
 	os.Exit(m.Run())
