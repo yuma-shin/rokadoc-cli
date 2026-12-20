@@ -48,4 +48,10 @@ GitHub リポジトリに [Mend Renovate GitHub App](https://github.com/apps/ren
 - 手動の `Release` は既存タグを拒否します。公開だけを再試行するときは `patch` などの採番を繰り返すと別のリリースになるので、`gh workflow run publish.yml --ref v1.0.0` のように既存のリリースタグを指定します。既に同じ内容で添付済みのファイルは再利用されます。Homebrew の Formula が対象タグより新しい場合は更新をスキップします。意図的な切り戻しは Tap 側で対象版とチェックサムをレビューして行います。
 - `Publish` の実行概要に対象コミットと両インストーラーの SHA-256 を記録します。利用者に別経路で配布する場合は、信頼できるチェックアウトで対象タグと内容を確認し、改行変換前のファイルのハッシュを照合してください。
 
-[Immutable releases](https://docs.github.com/en/repositories/releasing-projects-on-github/immutable-releases) が有効な場合は、タグをプッシュしてリリースを作成してください。公開前にパッケージを添付できます。
+### Immutable Releases の有効化
+
+リポジトリの管理者が [Settings → General](https://github.com/yuma-shin/rokadoc-cli/settings) を開き、**Releases** の **Enable release immutability** にチェックを入れます。設定は以後に公開するリリースに適用されます。[GitHub の設定手順](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)
+
+公開後はタグの移動やアセットの追加・差し替え・削除ができません。通常はタグをプッシュして `Publish` に公開を任せます。手動で準備する場合はドラフトに留め、6 種類のパッケージと `SHA256SUMS` が揃ってから公開してください。公開済みの配布物に修正が必要な場合は新しいバージョンを発行します。[GitHub のリリース管理](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)
+
+この設定の保護対象に `main` ブランチは含まれません。README のクイックインストールは `main` のスクリプトを直接実行し、検証付きインストールは指定タグのスクリプトを SHA-256 で照合します。

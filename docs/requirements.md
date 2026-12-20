@@ -10,7 +10,7 @@
 | REQ-004 | Agent Flow のイベントを逐次出力し、完了・入力待ち・エラー・異常切断を識別する。 | [`TestAgentFlowTerminalEvents_REQ_004`](../contract_test.go)、[`TestEventFraming_REQ_004` と `TestLiveCREvent_REQ_004`](../security_test.go) |
 | REQ-005 | CLI のヘルプと同梱 Skill のコマンド・必須引数を一致させ、公開対象外の MCP コマンドを拒否する。 | [`TestSkillCommandReferenceMatchesCLI_REQ_005`](../tests/skill_reference_test.go)、[`TestMCPCommandsAreUnavailable_REQ_005`](../contract_test.go)、[`TestHelpAndDiagnostics_REQ_005`](../request_test.go)、[必須項目の照合](../tests/required_fields_test.go) |
 | REQ-006 | 配布アーカイブに対象 OS の実行ファイル、ライセンス、第三者通知を含め、チェックサムを生成する。 | [`TestReleasePackageContents_REQ_006`](../internal/release/package_test.go) |
-| REQ-007 | スクリプトの検証手順とハッシュを提供する。スタンドアロンのインストーラーは対象リリースを検証して導入・更新し、照合に失敗した場合は既存インストールを保護する。 | [`TestStandaloneInstaller_REQ_007`](../tests/userinstall/install_test.go)、[`TestVerifiedInstallerGuide_REQ_007`](../tests/installation_guide_test.go) |
+| REQ-007 | ワンライナーによる直接実行の注意点と、タグを固定してスクリプトの SHA-256 を照合する手順を併記する。いずれのインストーラーも配布パッケージを検証し、照合に失敗した場合は既存インストールを保護する。 | [`TestStandaloneInstaller_REQ_007`](../tests/userinstall/install_test.go)、[`TestVerifiedInstallerGuide_REQ_007`](../tests/installation_guide_test.go) |
 | REQ-008 | Skill のインストーラーは既存 CLI を再利用し、未導入時は同梱バージョンのパッケージを検証して配置する。 | [`TestSkillInstaller_REQ_008`](../tests/skillinstall/installer_test.go) |
 | REQ-009 | バージョンとタグを同期する。手動の Release は既存タグを拒否し、公開の再試行には同じタグで Publish を使う。Renovate は同一 PR の再実行時に既存のリリースコミットとタグを再利用する。 | [手動リリース](../tests/release/test-manual-release.sh)、[Renovate リリース](../tests/release/test-renovate-release.sh) |
 | REQ-010 | Homebrew Formula は対象リリースと OS・CPU 別のチェックサムを参照し、同じ版の更新を再実行できる。旧版の再実行で新しい版を巻き戻さない。 | [Homebrew Formula 更新](../tests/release/test-homebrew-formula.sh) |

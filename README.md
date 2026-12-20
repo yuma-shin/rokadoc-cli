@@ -8,9 +8,36 @@ rokadoc は、PDF や Office ファイルなどを解析し、本文や図表を
 
 ## インストールと認証
 
-インストーラーを使う場合は、対象のリリースタグ（`v` から始まる版）とスクリプトの SHA-256 を先に確認してください。[Publish の実行履歴](https://github.com/yuma-shin/rokadoc-cli/actions/workflows/publish.yml) で対象タグとコミットに対応する成功した実行を開き、概要の **Installer SHA-256** から OS に合う値を取得します。組織で承認済みのハッシュがあればその値を使ってください。確認できない旧版は下記の手動インストールを利用してください。
+### クイックインストール
 
-以下の手順では、スクリプトを一時ファイルに保存し、内容を表示します。確認後にハッシュが一致した場合だけ実行します。インストーラーは同じ版の配布パッケージを HTTPS で取得し、`SHA256SUMS` と照合してから配置します。配布元自体の信頼性を確認するには、別経路で承認されたハッシュと照合してください。
+> [!IMPORTANT]
+> 以下のワンライナーは `main` ブランチから取得したスクリプトを直接実行します。インストーラーは配布パッケージを `SHA256SUMS` と照合しますが、スクリプト自体は実行前に検証しません。配布元を信頼できる場合に限って使用してください。スクリプトも確認する場合は[検証付きインストール](#検証付きインストール)を選んでください。
+
+**Windows（PowerShell）**
+
+```powershell
+irm https://raw.githubusercontent.com/yuma-shin/rokadoc-cli/main/install.ps1 | iex
+```
+
+**macOS・Linux（Shell）**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yuma-shin/rokadoc-cli/main/install.sh | sh
+```
+
+既定では最新リリースをインストールします。`ROKADOC_VERSION` で配布パッケージのバージョンを指定しても、上記のスクリプトは `main` から取得します。
+
+**macOS・Linux（Homebrew）**
+
+```sh
+brew install yuma-shin/tap/rokadoc-cli
+```
+
+### 検証付きインストール
+
+対象のリリースタグ（`v` から始まる版）とスクリプトの SHA-256 を用意します。[Publish の実行履歴](https://github.com/yuma-shin/rokadoc-cli/actions/workflows/publish.yml) で対象タグとコミットに対応する成功した実行を開き、概要の **Installer SHA-256** から OS に合う値を取得します。配布元自体の信頼性を確認するには、別経路で承認されたハッシュと照合してください。ハッシュを確認できない旧版は[手動インストール](#手動インストール)を利用してください。
+
+以下の手順では、指定したタグのスクリプトを一時ファイルに保存し、ハッシュが一致したら内容を表示します。内容を確認して `y` を入力すると、同じ版の配布パッケージを取得し、`SHA256SUMS` と照合してから配置します。
 
 **Windows (PowerShell)**
 
@@ -33,12 +60,6 @@ rokadoc は、PDF や Office ファイルなどを解析し、本文や図表を
         & $scriptPath
     } finally { $env:ROKADOC_VERSION = $previous }
 }
-```
-
-**macOS・Linux (Homebrew)**
-
-```sh
-brew install yuma-shin/tap/rokadoc-cli
 ```
 
 **macOS・Linux (Shell)**
@@ -67,14 +88,17 @@ brew install yuma-shin/tap/rokadoc-cli
 )
 ```
 
-- Windows は `%LOCALAPPDATA%\rokadoc-cli\bin`、macOS と Linux は `~/.local/bin` に配置します。`XDG_DATA_HOME` を絶対パスで設定している場合、macOS と Linux では `$XDG_DATA_HOME/rokadoc-cli/bin` に配置します。
-- 上記の例は `ROKADOC_VERSION` に入力したタグを指定します。`PATH` の自動更新を抑止するには `ROKADOC_NO_MODIFY_PATH=1` を指定します。
+### インストーラーの配置先と設定
 
-**Windows・macOS・Linux（配布パッケージから手動でインストール）**
+PowerShell・Shell のどちらの手順でも、Windows は `%LOCALAPPDATA%\rokadoc-cli\bin`、macOS と Linux は `~/.local/bin` に配置します。`XDG_DATA_HOME` を絶対パスで設定している場合、macOS と Linux では `$XDG_DATA_HOME/rokadoc-cli/bin` に配置します。`PATH` の自動更新を抑止するには `ROKADOC_NO_MODIFY_PATH=1` を指定します。
+
+### 手動インストール
 
 1. [GitHub Releases](https://github.com/yuma-shin/rokadoc-cli/releases) で対象バージョンを選び、**Assets** から OS と CPU に合うパッケージ（Windows は ZIP、macOS と Linux は tar.gz）と `SHA256SUMS` を取得します。
 2. パッケージの SHA-256 を、同じリリースの `SHA256SUMS` にある該当ファイル名の値と照合します。Windows は PowerShell の `Get-FileHash -Algorithm SHA256`、macOS は `shasum -a 256`、Linux は `sha256sum` に、ダウンロードしたパッケージのパスを渡します。
 3. 一致したら展開し、`rokadoc-cli`（Windows は `rokadoc-cli.exe`）を `PATH` に含まれるディレクトリに置きます。`rokadoc-cli --version` で導入したバージョンを確認できます。
+
+### 認証
 
 ```text
 rokadoc-cli auth login
