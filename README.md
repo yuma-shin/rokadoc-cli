@@ -132,7 +132,28 @@ rokadoc-cli auth login --method oidc --base-url https://rokadoc.example.com \
 - `auth status` は認証方式（`api-key` または `oidc`）を 2 行目に表示します。`auth logout` はローカルのトークンも削除しますが、IdP 側のセッションやトークンは失効させません。
 - Entra ID のアプリ登録は、パブリッククライアントとして「モバイル アプリケーションとデスクトップ アプリケーション」のリダイレクト URI に `http://localhost` を登録します。Device Code フローを使う場合は「パブリック クライアント フローを許可する」を有効にします。クライアントシークレットは使いません。
 
-CLI は HTTPS と既定の証明書検証を使用し、接続先へのリダイレクトを拒否します。環境変数による HTTP プロキシ設定を使わず直接接続します。OIDC の IdP への通信も同様です。HTTP エラー時の標準エラー出力はステータスなどに限定します。Go の HTTP/2 デバッグログには認証ヘッダーが含まれるため、`GODEBUG` に `http2debug=1` または `http2debug=2` が含まれる場合、API コマンドは資格情報を読み出す前に終了コード `1` で停止します。該当設定を取り除いてから再実行してください。認証情報や実在の個人情報を含む文書・検索結果・回答などは、この CLI で扱わないでください。利用前に対象データとアクセス権を確認してください。
+CLI は HTTPS と既定の証明書検証を使用し、接続先へのリダイレクトを拒否します。既定では環境変数のプロキシ設定を使わず直接接続します。OIDC の IdP への通信も同様です。プロキシを使う場合は[プロキシ経由の接続](#プロキシ経由の接続)を参照してください。HTTP エラー時の標準エラー出力はステータスなどに限定します。Go の HTTP/2 デバッグログには認証ヘッダーが含まれるため、`GODEBUG` に `http2debug=1` または `http2debug=2` が含まれる場合、API コマンドは資格情報を読み出す前に終了コード `1` で停止します。該当設定を取り除いてから再実行してください。認証情報や実在の個人情報を含む文書・検索結果・回答などは、この CLI で扱わないでください。利用前に対象データとアクセス権を確認してください。
+
+### プロキシ経由の接続
+
+社内ネットワークなどでプロキシが必要な場合は、`ROKADOC_USE_PROXY=1` を設定してプロキシの利用を明示します。この設定がない場合、`HTTPS_PROXY` が設定されていても直接接続します。
+
+```text
+# macOS・Linux
+export ROKADOC_USE_PROXY=1
+export HTTPS_PROXY=http://proxy.example.com:8080
+export NO_PROXY=.internal.example.com
+
+# Windows（PowerShell）
+$env:ROKADOC_USE_PROXY = "1"
+$env:HTTPS_PROXY = "http://proxy.example.com:8080"
+```
+
+- `ROKADOC_USE_PROXY=1` のとき、rokadoc API と OIDC の IdP への通信に `HTTPS_PROXY` と `NO_PROXY`（小文字の `https_proxy`、`no_proxy` も可）を適用します。`HTTPS_PROXY` が未設定の場合や `NO_PROXY` に該当する接続先、`localhost` とループバックアドレスには直接接続します。OIDC のサインイン結果を受け取る `http://localhost` とブラウザーの通信は、この設定の対象外です。
+- `ROKADOC_USE_PROXY` は `1`、`0`、未設定のいずれかです。それ以外の値の場合、ヘルプとバージョン表示を除くコマンドは資格情報を読み出す前に終了コード `2` で停止します。
+- `HTTPS_PROXY` には `http://` または `https://` のプロキシを指定します。スキームを省略すると `http://` とみなします。SOCKS プロキシ、PAC ファイル、NTLM・Kerberos によるプロキシ認証には対応しません。不正な値の場合は、値を表示せずに終了コード `1` で停止します。
+- プロキシの Basic 認証が必要な場合は `http://USER:PASSWORD@proxy.example.com:8080` の形式で指定します。認証情報はプロキシへの接続要求にのみ使い、CLI の出力やエラーには表示しません。`http://` のプロキシには認証情報が暗号化されずに送られます。シェルの履歴やスクリプトに残さないよう注意してください。
+- rokadoc との通信はプロキシを経由する TLS トンネルで暗号化され、証明書の検証も無効にしません。TLS インスペクションを行うプロキシ（Zscaler など）では、プロキシ側のルート証明書を OS の信頼ストアに登録してください。Windows と macOS は OS の証明書検証を使います。Linux はシステムの CA ストアを使い、別のファイルを使う場合は `SSL_CERT_FILE` または `SSL_CERT_DIR` を指定します。TLS インスペクションを行うプロキシには、API キー、アクセストークン、送受信する内容が見えます。利用は組織が承認したプロキシに限ってください。
 
 ## 使い方
 

@@ -43,7 +43,8 @@ func TestMain(m *testing.M) {
 			os.Exit(99)
 		}
 		client.Transport.(*http.Transport).TLSClientConfig.RootCAs = roots
-		app := cli{out: os.Stdout, stdoutIsTerminal: os.Getenv("ROKADOC_SPEC_TERMINAL") == "true", errOut: os.Stderr, http: client, load: func() (credentials, error) {
+		proxyErr := configureProxy(client.Transport.(*http.Transport), os.Getenv)
+		app := cli{proxyErr: proxyErr, out: os.Stdout, stdoutIsTerminal: os.Getenv("ROKADOC_SPEC_TERMINAL") == "true", errOut: os.Stderr, http: client, load: func() (credentials, error) {
 			return credentials{BaseURL: os.Getenv("ROKADOC_SPEC_URL"), APIKey: fixtureKey}, nil
 		}}
 		if dir := os.Getenv("ROKADOC_SPEC_STORE"); dir != "" {
