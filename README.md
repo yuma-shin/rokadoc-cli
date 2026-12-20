@@ -8,15 +8,32 @@ rokadoc は、PDF や Office ファイルなどを解析し、本文や図表を
 
 ## インストールと認証
 
-以下のいずれかの方法でインストールします。インストーラーは最新のリリースを HTTPS で取得し、`SHA256SUMS` で SHA-256 を検証してから配置します。
+インストーラーを使う場合は、対象のリリースタグ（`v` から始まる版）とスクリプトの SHA-256 を先に確認してください。[Publish の実行履歴](https://github.com/yuma-shin/rokadoc-cli/actions/workflows/publish.yml) で対象タグとコミットに対応する成功した実行を開き、概要の **Installer SHA-256** から OS に合う値を取得します。組織で承認済みのハッシュがあればその値を使ってください。確認できない旧版は下記の手動インストールを利用してください。
+
+以下の手順では、スクリプトを一時ファイルに保存し、内容を表示します。確認後にハッシュが一致した場合だけ実行します。インストーラーは同じ版の配布パッケージを HTTPS で取得し、`SHA256SUMS` と照合してから配置します。配布元自体の信頼性を確認するには、別経路で承認されたハッシュと照合してください。
 
 **Windows (PowerShell)**
 
 ```powershell
-irm https://raw.githubusercontent.com/yuma-shin/rokadoc-cli/main/install.ps1 | iex
+& {
+    $ErrorActionPreference = 'Stop'
+    $tag = Read-Host 'Release tag'
+    $expected = Read-Host 'SHA-256 of install.ps1'
+    if ($tag -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?\z' -or
+        $expected -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid tag or digest' }
+    $scriptPath = Join-Path ([IO.Path]::GetTempPath()) ("rokadoc-" + [guid]::NewGuid() + ".ps1")
+    curl.exe -q --proto '=https' --proto-redir '=https' -fsSL -o $scriptPath "https://raw.githubusercontent.com/yuma-shin/rokadoc-cli/$tag/install.ps1"
+    if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+    if ((Get-FileHash -LiteralPath $scriptPath -Algorithm SHA256).Hash -ne $expected) { throw 'SHA-256 mismatch' }
+    Get-Content -LiteralPath $scriptPath
+    if ((Read-Host 'Run this installer? [y/N]') -ne 'y') { return }
+    $previous = $env:ROKADOC_VERSION
+    try {
+        $env:ROKADOC_VERSION = $tag
+        & $scriptPath
+    } finally { $env:ROKADOC_VERSION = $previous }
+}
 ```
-
-`%LOCALAPPDATA%\rokadoc-cli\bin\rokadoc-cli.exe` に配置し、ユーザー環境変数 `Path` と現在のセッションに自動で追加します。
 
 **macOS・Linux (Homebrew)**
 
@@ -27,13 +44,37 @@ brew install yuma-shin/tap/rokadoc-cli
 **macOS・Linux (Shell)**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/yuma-shin/rokadoc-cli/main/install.sh | sh
+(
+  set -eu
+  printf 'Release tag: '
+  IFS= read -r tag
+  printf 'SHA-256 of install.sh: '
+  IFS= read -r expected
+  printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || exit 1
+  script=$(mktemp)
+  curl -q --proto '=https' --proto-redir '=https' -fsSL -o "$script" "https://raw.githubusercontent.com/yuma-shin/rokadoc-cli/$tag/install.sh"
+  if command -v sha256sum >/dev/null 2>&1; then
+    digest=$(sha256sum < "$script")
+  else
+    digest=$(shasum -a 256 < "$script")
+  fi
+  [ "${digest%% *}" = "$expected" ] || { echo 'SHA-256 mismatch' >&2; exit 1; }
+  cat "$script"
+  printf 'Run this installer? [y/N] '
+  IFS= read -r answer
+  [ "$answer" = y ] || exit 0
+  ROKADOC_VERSION="$tag" sh "$script"
+)
 ```
 
-`~/.local/bin/rokadoc-cli`（`XDG_DATA_HOME` を絶対パスで設定している場合は `$XDG_DATA_HOME/rokadoc-cli/bin/rokadoc-cli`）に配置し、未登録であれば利用中シェルの設定ファイルへ `PATH` を追記します。
+- Windows は `%LOCALAPPDATA%\rokadoc-cli\bin`、macOS と Linux は `~/.local/bin` に配置します。`XDG_DATA_HOME` を絶対パスで設定している場合、macOS と Linux では `$XDG_DATA_HOME/rokadoc-cli/bin` に配置します。
+- 上記の例は `ROKADOC_VERSION` に入力したタグを指定します。`PATH` の自動更新を抑止するには `ROKADOC_NO_MODIFY_PATH=1` を指定します。
 
-- 特定バージョンを指定する場合は環境変数 `ROKADOC_VERSION=1.0.0` を設定して実行します。`PATH` の自動追記を抑止する場合は `ROKADOC_NO_MODIFY_PATH=1` を指定します。
-- 手動で導入する場合は、[GitHub Releases](https://github.com/yuma-shin/rokadoc-cli/releases) の **Assets** から OS と CPU に合うパッケージ（Windows は ZIP、macOS と Linux は tar.gz）を取得し、Assets の `SHA256SUMS` で検証したうえで `rokadoc-cli`（Windows は `rokadoc-cli.exe`）を `PATH` の通ったディレクトリに置きます。
+**Windows・macOS・Linux（配布パッケージから手動でインストール）**
+
+1. [GitHub Releases](https://github.com/yuma-shin/rokadoc-cli/releases) で対象バージョンを選び、**Assets** から OS と CPU に合うパッケージ（Windows は ZIP、macOS と Linux は tar.gz）と `SHA256SUMS` を取得します。
+2. パッケージの SHA-256 を、同じリリースの `SHA256SUMS` にある該当ファイル名の値と照合します。Windows は PowerShell の `Get-FileHash -Algorithm SHA256`、macOS は `shasum -a 256`、Linux は `sha256sum` に、ダウンロードしたパッケージのパスを渡します。
+3. 一致したら展開し、`rokadoc-cli`（Windows は `rokadoc-cli.exe`）を `PATH` に含まれるディレクトリに置きます。`rokadoc-cli --version` で導入したバージョンを確認できます。
 
 ```text
 rokadoc-cli auth login
@@ -48,7 +89,7 @@ rokadoc-cli auth status
 | macOS | ユーザーの Keychain |
 | Linux | ユーザーの D-Bus セッション上で利用できる Secret Service。GNOME Keyring などを起動し、コレクションをアンロックしてください。 |
 
-CLI は HTTPS と既定の証明書検証を使用し、接続先へのリダイレクトを拒否します。環境変数による HTTP プロキシ設定を使わず直接接続します。HTTP エラー時の標準エラー出力はステータスなどに限定します。API の成功レスポンスには文書やチャットの内容が含まれるため、出力先を選ぶ際はアクセス権を確認してください。
+CLI は HTTPS と既定の証明書検証を使用し、接続先へのリダイレクトを拒否します。環境変数による HTTP プロキシ設定を使わず直接接続します。HTTP エラー時の標準エラー出力はステータスなどに限定します。Go の HTTP/2 デバッグログには認証ヘッダーが含まれるため、`GODEBUG` に `http2debug=1` または `http2debug=2` が含まれる場合、API コマンドは資格情報を読み出す前に終了コード `1` で停止します。該当設定を取り除いてから再実行してください。認証情報や実在の個人情報を含む文書・検索結果・回答などは、この CLI で扱わないでください。利用前に対象データとアクセス権を確認してください。
 
 ## 使い方
 
@@ -63,11 +104,11 @@ rokadoc-cli conversion document --space-name "設計" --conversion-id CONVERSION
 rokadoc-cli conversion pdf --space-name "設計" --conversion-id CONVERSION_ID --output sample.pdf
 ```
 
-- `--space-id` と `--space-name` はどちらか一方を指定します。名前は完全一致で照合します。同名のスペースが複数ある場合は一覧から `space_id` を選びます。スペースの指定方法は API に合わせてクエリ、フォーム、ヘッダー、パスを使い分けます。
+- スペースを指定する場合は `--space-id` と `--space-name` のどちらか一方を 1 回だけ指定します。明示的な空値・空白だけの値・重複・API が受け付ける場所以外への `space_id` 指定は、送信前に終了コード `2` で拒否します。省略時には API の既定の保存先・検索範囲が使われます。名前は完全一致で照合します。同名のスペースが複数ある場合は一覧から `space_id` を選びます。スペースの指定方法は API に合わせてクエリ、フォーム、ヘッダー、パスを使い分けます。
 - パラメータ名は API リファレンスの表記を使います。`--query KEY=VALUE` はクエリ、`--form KEY=VALUE` は multipart のテキスト項目、`--file KEY=PATH` は multipart の添付ファイルです。配列は同じキーを繰り返します。例として `--query tags_filter=設計 --query tags_filter=運用` でタグを 2 件送れます。
-- `--query-file KEY=PATH` と `--form-file KEY=PATH` は値をファイルから読み取ります。改行を含む本文や、コマンド履歴に入れたくない検索文に使えます。`--query-file` と `--flow-json` の入力上限は 16 MiB です。
-- レスポンスは標準出力に書き出します。ダウンロードでは `--output PATH` または標準出力を明示する `--output -` が必要です。既存のファイルは上書きせず、ダウンロードが失敗した場合は今回作成した出力ファイルを削除します。JPEG の代わりに「切り出し画像なし」を示す JSON が返った場合も失敗として扱います。
-- `--timeout 5m` のように操作全体の制限時間を変更できます。通常は 2 分、multipart の操作は 10 分です。`knowledge update` では現在の値を含めて `title` と `content` の両方を指定します。意図的に空にする場合は `--form title=` のように指定します。
+- `--query-file KEY=PATH` と `--form-file KEY=PATH` は値をファイルから読み取ります。改行を含む本文や、コマンド履歴に入れたくない検索文に使えます。同じキーの直接入力とファイル入力は指定順に送ります。クエリ全体は URL エンコード後で 16 MiB までです。キー、区切り、クエリに追加される `space_id` を含みます。サーバー側でさらに小さな制限が適用されることがあります。`--flow-json` の入力上限は 16 MiB です。
+- レスポンスと明示的に要求したヘルプは標準出力に、引数エラーなどの診断は標準エラー出力に書き出します。終了コードは成功時 `0`、実行失敗時 `1`、引数エラー時 `2` です。端末に直接表示するときは、制御文字などを `\x1b` のように見える文字列にします。パイプ、リダイレクト、`--output PATH` では従来の出力形式を使います。ダウンロードは `--output PATH` で保存するか、標準出力をパイプやファイルに接続して `--output -` を指定します。ダウンロードは HTTP 200 の完全な応答を要求し、部分応答を拒否します。既存のファイルは上書きせず、失敗時は今回作成した出力ファイルを削除します。JPEG の代わりに「切り出し画像なし」を示す JSON が返った場合も失敗として扱います。
+- `--timeout 5m` のように操作全体の制限時間を変更できます。通常は 2 分、multipart の操作は 10 分です。資格情報の読み出し、スペースの検索、応答ヘッダーの待機、本文の転送、標準出力への書き込みに同じ期限を使います。OS が中断できないファイル操作は完了後に期限を確認し、失敗時に途中ファイルを削除します。`knowledge update` では現在の値を含めて `title` と `content` の両方を指定します。意図的に空にする場合は `--form title=` のように指定します。
 
 ### 対応 API
 
@@ -87,7 +128,7 @@ rokadoc-cli conversion pdf --space-name "設計" --conversion-id CONVERSION_ID -
 
 ### Agent Flow
 
-`workflow get --preset-id PRESET_ID` で取得した `agent_nodes` と `edges` を使い、`message` などを加えた JSON オブジェクトを `workflow run --flow-json flow.json` に渡します。CLI が multipart の `encoded_flow` に変換し、SSE を逐次出力します。入力待ちの `interrupt` から再開するときは、同じ `chatlog_id` を `--form chatlog_id=CHATLOG_ID` で指定します。ファイルは `workflow attachment` または `workflow export` で取得できます。 [Agent Flow 実行 API](https://docs.rokadoc.ntt.com/docs/api/rokadoc-agent-api/agentflow)
+`workflow get --preset-id PRESET_ID` で取得した `agent_nodes` と `edges` を使い、`message` などを加えた JSON オブジェクトを `workflow run --flow-json flow.json` に渡します。CLI が multipart の `encoded_flow` に変換し、SSE を逐次出力します。解析時は先頭の UTF-8 BOM と LF・CRLF・CR の改行に対応し、パイプやファイルには元の改行と BOM を保持します。1 行または 1 イベントが 16 MiB を超える場合は失敗します。入力待ちの `interrupt` から再開するときは、同じ `chatlog_id` を `--form chatlog_id=CHATLOG_ID` で指定します。ファイルは `workflow attachment` または `workflow export` で取得できます。 [Agent Flow 実行 API](https://docs.rokadoc.ntt.com/docs/api/rokadoc-agent-api/agentflow)
 
 ## Skill プラグインのインストール
 
