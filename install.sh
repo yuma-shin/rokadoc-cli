@@ -93,11 +93,13 @@ case ":${PATH:-}:" in
       esac
       if [ "$install_dir" = "$HOME/.local/bin" ]; then
         path_entry='$HOME/.local/bin'
+        export_line='export PATH="$HOME/.local/bin:$PATH"'
       else
         path_entry="$install_dir"
+        quoted_dir=$(printf '%s' "$install_dir" | sed "s/'/'\\\\''/g")
+        export_line="export PATH='$quoted_dir':\"\$PATH\""
       fi
-      export_line="export PATH=\"$path_entry:\$PATH\""
-      if [ ! -f "$profile" ] || { ! grep -Fq "$install_dir" "$profile" && ! grep -Fq "$path_entry" "$profile"; }; then
+      if [ ! -f "$profile" ] || { ! grep -Fxq -- "$export_line" "$profile" && ! grep -Fq -e "$install_dir" -e "$path_entry" -- "$profile"; }; then
         umask 022
         printf '\n# rokadoc-cli\n%s\n' "$export_line" >> "$profile"
         printf 'Added %s to PATH in %s\n' "$install_dir" "$profile"

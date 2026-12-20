@@ -49,6 +49,8 @@ jobs:
           cache: false
       - name: Run Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: Run Go security analysis
+        run: go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0 -track-suppressions ./...
       - name: Check for known Go vulnerabilities
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Check GitHub Actions workflows and release scripts
@@ -62,9 +64,9 @@ jobs:
           sh -n plugins/rokadoc/skills/rokadoc/scripts/ensure-cli.sh
       - name: Check release version and tag automation
         run: |
-          bash tests/test-renovate-release.sh
-          bash tests/test-manual-release.sh
-          bash tests/test-homebrew-formula.sh
+          bash tests/release/test-renovate-release.sh
+          bash tests/release/test-manual-release.sh
+          bash tests/release/test-homebrew-formula.sh
 
   build:
     name: Build all platforms
@@ -90,8 +92,18 @@ jobs:
           (cd dist/packages && sha256sum --check SHA256SUMS)
           version=$(./dist/rokadoc-cli-linux-amd64 version)
           skill_version=$(tr -d '\r\n' < plugins/rokadoc/skills/rokadoc/scripts/cli-version.txt)
-          if [[ "$skill_version" != "$version" || $(jq -er '.version' plugins/rokadoc/plugin.json) != "$version" ]]; then
-            echo 'The plugin, Skill installer, and CLI versions must match.' >&2
+          if [[ -z "$version" || "$skill_version" != "$version" || $(./dist/rokadoc-cli-linux-amd64 --version) != "$version" ]]; then
+            echo 'The Skill installer and both CLI version commands must report the same version.' >&2
+            exit 1
+          fi
+          for manifest in plugins/rokadoc/{plugin.json,.claude-plugin/plugin.json,.codex-plugin/plugin.json}; do
+            if ! jq -e --arg version "$version" '.version == $version' "$manifest" >/dev/null; then
+              echo "The version in $manifest must match the CLI version." >&2
+              exit 1
+            fi
+          done
+          if ! jq -e --arg version "$version" '[.plugins[] | select(.name == "rokadoc") | .version] == [$version]' .claude-plugin/marketplace.json >/dev/null; then
+            echo 'The rokadoc marketplace entry must match the CLI version.' >&2
             exit 1
           fi
           if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "v$version" ]]; then

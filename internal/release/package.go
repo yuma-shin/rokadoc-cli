@@ -27,19 +27,23 @@ type packageEntry struct {
 
 func packageBinaries(dist string, binaries []string) error {
 	output := filepath.Join(dist, "packages")
+	// #nosec G301 -- This directory holds public distribution packages.
 	if err := os.MkdirAll(output, 0o755); err != nil {
 		return err
 	}
+	// #nosec G304 -- The release builder supplies the distribution directory and a fixed license filename.
 	license, err := os.ReadFile(filepath.Join(dist, licenseName))
 	if err != nil {
 		return err
 	}
+	// #nosec G304 -- The release builder supplies the distribution directory and a fixed notice filename.
 	notices, err := os.ReadFile(filepath.Join(dist, noticesName))
 	if err != nil {
 		return err
 	}
 	var sums strings.Builder
 	for _, binary := range binaries {
+		// #nosec G304 -- The release builder generates binary names from the supported OS and CPU list.
 		data, err := os.ReadFile(filepath.Join(dist, binary))
 		if err != nil {
 			return err
@@ -66,10 +70,12 @@ func packageBinaries(dist string, binaries []string) error {
 		}
 		fmt.Fprintf(&sums, "%x  %s\n", digest, name)
 	}
+	// #nosec G306 -- The archive checksums are public release metadata.
 	return os.WriteFile(filepath.Join(output, "SHA256SUMS"), []byte(sums.String()), 0o644)
 }
 
 func writePackage(path string, entries []packageEntry, pack func(io.Writer, []packageEntry) error) (err error) {
+	// #nosec G304 -- packageBinaries constructs the path from the generated binary name.
 	file, err := os.Create(path)
 	if err != nil {
 		return err

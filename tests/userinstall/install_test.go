@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +55,7 @@ func fakeDownload(fixture string, args []string) error {
 	return os.WriteFile(dest, data, 0o600)
 }
 
-func TestStandaloneInstaller(t *testing.T) {
+func TestStandaloneInstaller_REQ_007(t *testing.T) {
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -114,10 +115,28 @@ func TestStandaloneInstaller(t *testing.T) {
 		if count := strings.Count(string(profileData), wantLine); count != 1 {
 			t.Fatalf("expected %q once in .zshrc, got %d:\n%s", wantLine, count, profileData)
 		}
+
+		xdgHome := filepath.Join(root, "data $CACHE 'local'")
+		xdgEnv := "XDG_DATA_HOME=" + xdgHome
+		for run := 1; run <= 2; run++ {
+			stdout, stderr, err = runInstaller(t, repoRoot, fixtureDir, binDir, homeDir, "", false, xdgEnv)
+			if err != nil {
+				t.Fatalf("XDG install run %d failed: %v\nstdout: %s\nstderr: %s", run, err, stdout, stderr)
+			}
+		}
+		xdgBin := filepath.Join(xdgHome, "rokadoc-cli", "bin")
+		assertFileContent(t, filepath.Join(xdgBin, binaryName()), "v3-binary\n")
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", `. "$HOME/.zshrc" && printf '%s\n' "$PATH"`)
+		cmd.Env = append(cmd.Environ(), "HOME="+homeDir)
+		output, err := cmd.CombinedOutput()
+		path := strings.Split(strings.TrimSpace(string(output)), string(os.PathListSeparator))
+		if err != nil || path[0] != xdgBin || slices.Contains(path[1:], xdgBin) {
+			t.Fatalf("expected the literal XDG directory %q once at the start of PATH, got %q: %v", xdgBin, output, err)
+		}
 	}
 }
 
-func runInstaller(t *testing.T, repoRoot, fixtureDir, binDir, homeDir, version string, noModifyPath bool) (string, string, error) {
+func runInstaller(t *testing.T, repoRoot, fixtureDir, binDir, homeDir, version string, noModifyPath bool, extraEnv ...string) (string, string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -144,7 +163,7 @@ func runInstaller(t *testing.T, repoRoot, fixtureDir, binDir, homeDir, version s
 	} else {
 		env = append(env, "ROKADOC_NO_MODIFY_PATH=0")
 	}
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(append(os.Environ(), env...), extraEnv...)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

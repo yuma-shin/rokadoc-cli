@@ -60,7 +60,7 @@ func fakeDownload(fixture string, args []string) error {
 	return os.WriteFile(filepath.Join(fixture, "downloaded"), nil, 0o600)
 }
 
-func TestSkillInstaller(t *testing.T) {
+func TestSkillInstaller_REQ_008(t *testing.T) {
 	for _, tc := range []struct{ name, output string }{
 		{"reuses a CLI on PATH", "existing executable"},
 		{"installs the pinned release and reuses it", fixtureBinary},

@@ -35,6 +35,13 @@ jobs:
       - name: Verify downloaded artifacts
         working-directory: dist/packages
         run: sha256sum --check SHA256SUMS
+      - name: Record installer checksums for the release commit
+        run: |
+          {
+            printf '### Installer SHA-256\n\nCommit `%s`\n\n```text\n' "$GITHUB_SHA"
+            sha256sum install.ps1 install.sh
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
