@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+printf '%s\n' 'REQ-010: Homebrew formula update'
 
-repo_root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+repo_root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 temp_dir=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
 scratch=$(mktemp -d "$temp_dir/rokadoc-homebrew-test.XXXXXXXX")
 cleanup() {
@@ -70,3 +71,10 @@ if bash "$script" v1.2.0-rc.1 "$scratch/SHA256SUMS" "$scratch/tap" yuma-shin/rok
   exit 1
 fi
 grep -Fq 'stable release tag' "$scratch/pre.log"
+
+# REQ-010: an older Publish rerun must not roll back the tap, even across digit widths.
+bash "$script" v1.10.0 "$scratch/SHA256SUMS" "$scratch/tap" yuma-shin/rokadoc-cli
+before=$(git --git-dir="$scratch/tap-remote.git" rev-parse main)
+bash "$script" v1.9.9 "$scratch/SHA256SUMS" "$scratch/tap" yuma-shin/rokadoc-cli
+[[ $(git --git-dir="$scratch/tap-remote.git" rev-parse main) == "$before" ]] ||
+  { echo 'A stale release downgraded the tap.' >&2; exit 1; }

@@ -9,9 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,45 +19,11 @@ type usageError string
 
 func (e usageError) Error() string { return string(e) }
 
-type parameter struct {
-	name, value string
-}
-
-type parameters []parameter
-
-var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
-
-func (p *parameters) add(arg string) error {
-	name, value, ok := strings.Cut(arg, "=")
-	if !ok || !parameterName.MatchString(name) {
-		return usageError("expected KEY=VALUE")
-	}
-	*p = append(*p, parameter{name, value})
-	return nil
-}
-
-func (p parameters) has(name string) bool {
-	for _, field := range p {
-		if field.name == name {
-			return true
-		}
-	}
-	return false
-}
-
-func (p parameters) values() url.Values {
-	values := make(url.Values)
-	for _, field := range p {
-		values.Add(field.name, field.value)
-	}
-	return values
-}
-
 type requestOptions struct {
-	ids                                   map[string]*string
-	query, queryFiles, form, texts, files parameters
-	spaceID, spaceName, output, flowJSON  string
-	timeout                               time.Duration
+	ids                                  map[string]*string
+	query, form                          parameters
+	spaceID, spaceName, output, flowJSON string
+	timeout                              time.Duration
 }
 
 func (c cli) run(ctx context.Context, args []string) error {
@@ -73,6 +37,10 @@ func (c cli) run(ctx context.Context, args []string) error {
 	}
 	if args[0] == "help" {
 		return c.run(ctx, append(append([]string{}, args[1:]...), "--help"))
+	}
+	if len(args) == 2 && args[0] == "version" && isHelp(args[1]) {
+		fmt.Fprintln(c.out, "Usage: rokadoc-cli version (or rokadoc-cli --version)")
+		return nil
 	}
 	if len(args) == 1 || isHelp(args[1]) {
 		if c.help(args[0]) {
@@ -95,9 +63,13 @@ func (c cli) run(ctx context.Context, args []string) error {
 		case "auth login":
 			return c.login()
 		case "auth logout":
-			return c.logout()
+			if err := c.logout(); err != nil {
+				return err
+			}
+			fmt.Fprintln(c.errOut, "Removed local credentials from the OS keyring.")
+			return nil
 		default:
-			if _, err := c.load(); err != nil {
+			if _, err := awaitResult(ctx, c.load); err != nil {
 				return err
 			}
 			fmt.Fprintln(c.out, "Credentials are configured in the OS keyring.")
@@ -158,8 +130,12 @@ func (c cli) flags(command, description string) *flag.FlagSet {
 }
 
 func parseFlags(f *flag.FlagSet, args []string) error {
+	// flag calls Usage for both syntax errors and explicit help.
+	showHelp := f.Usage
+	f.Usage = func() {}
 	if err := f.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			showHelp()
 			return flag.ErrHelp
 		}
 		// The standard flag parser's error may quote a supplied value.
@@ -172,17 +148,26 @@ func parseFlags(f *flag.FlagSet, args []string) error {
 }
 
 func (o *requestOptions) registerSpace(f *flag.FlagSet) {
-	f.StringVar(&o.spaceID, "space-id", "", "rokadoc space ID")
-	f.StringVar(&o.spaceName, "space-name", "", "resolve an exact space name before the request")
+	selector := func(dst *string) func(string) error {
+		return func(value string) error {
+			if strings.TrimSpace(value) == "" || o.spaceID != "" || o.spaceName != "" {
+				return usageError("specify a single non-empty space selector")
+			}
+			*dst = value
+			return nil
+		}
+	}
+	f.Func("space-id", "rokadoc space ID (one non-empty selector only)", selector(&o.spaceID))
+	f.Func("space-name", "resolve a non-empty exact space name before the request", selector(&o.spaceName))
 }
 
 func (o *requestOptions) registerOutput(f *flag.FlagSet, timeout time.Duration) {
-	f.StringVar(&o.output, "output", "", "write the response to a new file or use - for stdout")
+	f.StringVar(&o.output, "output", "", "write to a new file or use - for stdout (redirect stdout for binary downloads)")
 	f.DurationVar(&o.timeout, "timeout", timeout, "time limit for the operation (e.g. 30s, 10m)")
 }
 
 func (c cli) runEndpoint(ctx context.Context, e endpoint, args []string) error {
-	f := c.flags(e.command, fmt.Sprintf("%s\n%s %s", e.summary, e.method, e.path))
+	f := c.flags(e.command, e.description())
 	var o requestOptions
 	o.ids = make(map[string]*string)
 	for _, segment := range strings.Split(e.path, "/") {
@@ -196,25 +181,34 @@ func (c cli) runEndpoint(ctx context.Context, e endpoint, args []string) error {
 	}
 	timeout := 2 * time.Minute
 	if e.multipart {
-		f.Func("form", "multipart text field KEY=VALUE (repeat the key for array items)", o.form.add)
-		f.Func("form-file", "multipart text field KEY=PATH read from a file without a filename part", o.texts.add)
-		f.Func("file", "multipart file upload KEY=PATH", o.files.add)
+		f.Func("form", "multipart text field KEY=VALUE (repeat the key for array items)", o.form.add(literal))
+		f.Func("form-file", "multipart text field KEY=PATH read from a file without a filename part", o.form.add(textFile))
+		f.Func("file", "multipart file upload KEY=PATH", o.form.add(uploadFile))
 		timeout = 10 * time.Minute
 	}
 	if e.accept == eventType {
 		f.StringVar(&o.flowJSON, "flow-json", "", "read Agent Flow JSON from this file and encode it as encoded_flow")
 	}
-	f.Func("query", "API query parameter KEY=VALUE (repeat the key for array items)", o.query.add)
-	f.Func("query-file", "API query parameter KEY=PATH read verbatim from a file", o.queryFiles.add)
+	f.Func("query", "API query parameter KEY=VALUE (repeat in array order, 16 MiB total encoded query)", o.query.add(literal))
+	f.Func("query-file", "API query parameter KEY=PATH read verbatim from a file", o.query.add(textFile))
 	o.registerOutput(f, timeout)
 	if err := parseFlags(f, args); err != nil {
 		return ignoreHelp(err)
 	}
-	if err := o.prepare(e); err != nil {
-		return err
+	if o.timeout <= 0 {
+		return usageError("--timeout must be positive")
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
+	if err := o.prepare(ctx, e); err != nil {
+		return err
+	}
+	if e.download && c.stdoutIsTerminal && o.output == "-" {
+		return usageError("cannot write a binary download to a terminal. Use --output PATH or redirect stdout")
+	}
+	if err := ctx.Err(); err != nil {
+		return networkError(err)
+	}
 	return withOutput(c.out, o.output, func(out io.Writer) error {
 		return c.requestEndpoint(ctx, e, o, out)
 	})
@@ -236,10 +230,7 @@ func validPathValue(value string) bool {
 		!strings.ContainsAny(value, "/\\%") && strings.IndexFunc(value, func(r rune) bool { return r < 32 || r == 127 }) < 0
 }
 
-func (o *requestOptions) prepare(e endpoint) error {
-	if o.timeout <= 0 {
-		return usageError("--timeout must be positive")
-	}
+func (o *requestOptions) prepare(ctx context.Context, e endpoint) error {
 	if e.download && o.output == "" {
 		return usageError("downloads require --output PATH or --output - for stdout")
 	}
@@ -248,54 +239,33 @@ func (o *requestOptions) prepare(e endpoint) error {
 			return usageError("missing or invalid --" + strings.ReplaceAll(name, "_", "-"))
 		}
 	}
-	if err := o.validateSpace(e.space == spacePath); err != nil {
+	if err := o.prepareSpace(ctx, e.space); err != nil {
 		return err
 	}
-	for _, input := range o.queryFiles {
-		data, err := readInput(input.value)
-		if err != nil {
-			return err
-		}
-		o.query = append(o.query, parameter{input.name, string(data)})
+	if e.space == spaceQuery && o.spaceID != "" {
+		o.query = append(o.query, parameter{name: "space_id", value: o.spaceID})
 	}
-	if o.spaceID != "" || o.spaceName != "" {
-		if o.query.has("space_id") || o.form.has("space_id") || o.texts.has("space_id") || o.files.has("space_id") {
-			return usageError("use one space selector and remove duplicate space_id fields")
-		}
+	if err := o.query.prepareQuery(ctx); err != nil {
+		return err
 	}
 	if o.flowJSON != "" {
-		if o.form.has("encoded_flow") || o.texts.has("encoded_flow") || o.files.has("encoded_flow") {
+		if o.form.has("encoded_flow", false) || o.form.has("encoded_flow", true) {
 			return usageError("--flow-json and other encoded_flow inputs are mutually exclusive")
 		}
-		data, err := readInput(o.flowJSON)
+		data, err := readInput(ctx, o.flowJSON, maxInputSize)
 		if err != nil {
 			return err
 		}
 		if !isJSONObject(data) {
 			return usageError("Agent Flow input must be a JSON object")
 		}
-		o.form = append(o.form, parameter{"encoded_flow", base64.StdEncoding.EncodeToString(data)})
+		o.form = append(o.form, parameter{name: "encoded_flow", value: base64.StdEncoding.EncodeToString(data)})
 	}
 	for _, name := range e.required {
-		switch {
-		case !e.multipart && o.query.has(name), name == "upload_file" && o.files.has(name),
-			e.multipart && name != "upload_file" && (o.form.has(name) || o.texts.has(name)):
+		if (!e.multipart && o.query.has(name, false)) || (e.multipart && o.form.has(name, name == "upload_file")) {
 			continue
 		}
 		return usageError("missing required API parameter " + name)
-	}
-	return nil
-}
-
-func (o requestOptions) validateSpace(required bool) error {
-	if o.spaceID != "" && o.spaceName != "" {
-		return usageError("--space-id and --space-name are mutually exclusive")
-	}
-	if o.spaceID != "" && !validPathValue(o.spaceID) {
-		return usageError("invalid --space-id")
-	}
-	if required && o.spaceID == "" && o.spaceName == "" {
-		return usageError("specify --space-id or --space-name")
 	}
 	return nil
 }
@@ -309,6 +279,7 @@ func withOutput(stdout io.Writer, destination string, write func(io.Writer) erro
 	if destination == "" || destination == "-" {
 		return write(stdout)
 	}
+	// #nosec G304 -- The caller selects the destination with --output; exclusive creation protects existing files.
 	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return errors.New("could not create output file. Verify that the path is valid and unused")
@@ -341,24 +312,29 @@ func (c cli) runSpaceID(ctx context.Context, args []string) error {
 	if *name == "" || *timeout <= 0 {
 		return usageError("specify --name and a positive timeout")
 	}
-	config, err := c.load()
+	ctx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+	config, err := c.requestCredentials(ctx)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, *timeout)
-	defer cancel()
 	id, err := c.resolveSpace(ctx, config, *name)
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintln(c.out, id); err != nil {
-		return errors.New("could not write space ID")
+	if c.stdoutIsTerminal {
+		id = terminalText(id)
 	}
-	return nil
+	return writeOutput(ctx, c.out, true, func(w io.Writer) error {
+		if _, err := fmt.Fprintln(w, id); err != nil {
+			return errors.New("could not write space ID")
+		}
+		return nil
+	})
 }
 
 func (c cli) requestEndpoint(ctx context.Context, e endpoint, o requestOptions, out io.Writer) error {
-	config, err := c.load()
+	config, err := c.requestCredentials(ctx)
 	if err != nil {
 		return err
 	}
@@ -368,12 +344,15 @@ func (c cli) requestEndpoint(ctx context.Context, e endpoint, o requestOptions, 
 			return err
 		}
 	}
-	query := o.query.values()
-	if o.spaceID != "" && e.space == spaceQuery {
-		query.Set("space_id", o.spaceID)
+	if o.spaceName != "" && e.space == spaceQuery {
+		// The resolved ID was unavailable during argument validation.
+		o.query = append(o.query, parameter{name: "space_id", value: o.spaceID})
+		if err := o.query.prepareQuery(ctx); err != nil {
+			return err
+		}
 	}
 	if o.spaceID != "" && e.space == spaceForm {
-		o.form = append(o.form, parameter{"space_id", o.spaceID})
+		o.form = append(o.form, parameter{name: "space_id", value: o.spaceID})
 	}
 	parts := strings.Split(e.path, "/")
 	for i, part := range parts {
@@ -385,7 +364,7 @@ func (c cli) requestEndpoint(ctx context.Context, e endpoint, o requestOptions, 
 			}
 		}
 	}
-	target, err := requestURL(config, strings.Join(parts, "/"), query)
+	target, err := requestURL(config, strings.Join(parts, "/"), o.query.values())
 	if err != nil {
 		return err
 	}
@@ -393,19 +372,21 @@ func (c cli) requestEndpoint(ctx context.Context, e endpoint, o requestOptions, 
 	if accept == "" {
 		accept = jsonType
 	}
+	stdout := o.output == "" || o.output == "-"
+	display := c.stdoutIsTerminal && stdout
 	if e.multipart {
-		body, err := newMultipart(o.form, o.texts, o.files)
+		body, err := newMultipart(ctx, o.form)
 		if err != nil {
 			return err
 		}
 		defer body.close()
 		response, err := c.request(ctx, config, e.method, target, accept, "", body)
-		return writeResponse(response, err, e, out)
+		return writeResponse(ctx, response, err, e, out, display, stdout)
 	}
 	var spaceHeaderValue string
 	if e.space == spaceHeader {
 		spaceHeaderValue = o.spaceID
 	}
 	response, err := c.request(ctx, config, e.method, target, accept, spaceHeaderValue, nil)
-	return writeResponse(response, err, e, out)
+	return writeResponse(ctx, response, err, e, out, display, stdout)
 }

@@ -33,6 +33,16 @@ linux_amd64=$(lookup_sha 'rokadoc-cli-linux-amd64.tar.gz')
 
 mkdir -p -- "$tap_dir/Formula"
 formula="$tap_dir/Formula/rokadoc-cli.rb"
+if [[ -f "$formula" ]]; then
+  current=$(awk -F'"' '/^[[:space:]]*version[[:space:]]+"/ {print $2}' "$formula")
+  [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail 'cannot determine the current Formula version'
+  # The release workflow runs on Ubuntu. Version sort compares each numeric component.
+  newest=$(printf '%s\n' "$current" "$version" | LC_ALL=C sort -V | tail -n 1)
+  if [[ "$newest" != "$version" ]]; then
+    printf 'Skipping %s because the tap already contains %s.\n' "$tag" "$current"
+    exit 0
+  fi
+fi
 cat > "$formula" <<EOF
 class RokadocCli < Formula
   desc "CLI for operating rokadoc documents, search, RAG, and Agent Flow"

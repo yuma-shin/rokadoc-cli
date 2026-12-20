@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+printf '%s\n' 'REQ-009: Renovate release version and tag'
 
-repo_root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
+repo_root=$(cd -- "$(dirname -- "$0")/../.." && pwd -P)
 temp_dir=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
 scratch=$(mktemp -d "$temp_dir/rokadoc-release-test.XXXXXXXX")
 cleanup() {

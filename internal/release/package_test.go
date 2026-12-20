@@ -19,7 +19,7 @@ type archivedFile struct {
 	mode os.FileMode
 }
 
-func TestReleasePackageContents(t *testing.T) {
+func TestReleasePackageContents_REQ_006(t *testing.T) {
 	dist := t.TempDir()
 	files := map[string]string{
 		"rokadoc-cli-windows-amd64.exe": "windows binary",

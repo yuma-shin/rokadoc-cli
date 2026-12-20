@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+
+	"golang.org/x/term"
 )
 
 //go:embed plugins/rokadoc/skills/rokadoc/scripts/cli-version.txt
@@ -19,7 +21,16 @@ var version = strings.TrimSpace(bundledVersion)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	app := cli{out: os.Stdout, errOut: os.Stderr, load: loadCredentials, http: newHTTPClient()}
+	store := osCredentialStore()
+	app := cli{
+		out:              os.Stdout,
+		stdoutIsTerminal: term.IsTerminal(int(os.Stdout.Fd())),
+		errOut:           os.Stderr,
+		load:             store.load,
+		save:             store.save,
+		logout:           store.logout,
+		http:             newHTTPClient(),
+	}
 	code := runCommand(ctx, app, os.Args[1:])
 	app.http.CloseIdleConnections()
 	stop()
@@ -39,8 +50,11 @@ func runCommand(ctx context.Context, app cli, args []string) int {
 }
 
 type cli struct {
-	out    io.Writer
-	errOut *os.File
-	load   func() (credentials, error)
-	http   *http.Client
+	out              io.Writer
+	stdoutIsTerminal bool
+	errOut           *os.File
+	load             func() (credentials, error)
+	save             func(credentials) error
+	logout           func() error
+	http             *http.Client
 }
