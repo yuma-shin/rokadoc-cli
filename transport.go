@@ -13,14 +13,20 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
 
+// proxyOptIn names the variable that lets HTTPS_PROXY and NO_PROXY apply.
+const proxyOptIn = "ROKADOC_USE_PROXY"
+
+// newHTTPClient connects directly. configureProxy opts it in to environment proxies.
 func newHTTPClient() *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
-			// Use a direct connection so environment proxy settings cannot redirect credentials.
+			// Leave Proxy unset so environment proxy settings cannot redirect credentials
+			// unless the user opts in through ROKADOC_USE_PROXY.
 			DialContext:            (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 			ForceAttemptHTTP2:      true,
 			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
@@ -30,6 +36,51 @@ func newHTTPClient() *http.Client {
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+// configureProxy applies HTTPS_PROXY and NO_PROXY only when ROKADOC_USE_PROXY=1.
+// Errors never include the proxy URL, which may carry the proxy account.
+func configureProxy(transport *http.Transport, getenv func(string) string) error {
+	switch getenv(proxyOptIn) {
+	case "", "0":
+		transport.Proxy = nil
+		return nil
+	case "1":
+	default:
+		return usageError("ROKADOC_USE_PROXY must be 1 to use HTTPS_PROXY, or 0 or unset to connect directly")
+	}
+	// Match the lookup order of http.ProxyFromEnvironment, which selects the proxy per request.
+	value := getenv("HTTPS_PROXY")
+	if value == "" {
+		value = getenv("https_proxy")
+	}
+	if value != "" && !validProxyURL(value) {
+		return errors.New("HTTPS_PROXY must be an http:// or https:// proxy URL. The value is not shown because it may contain a password")
+	}
+	transport.Proxy = http.ProxyFromEnvironment
+	return nil
+}
+
+// validProxyURL mirrors the parsing of http.ProxyFromEnvironment, which reads a
+// value without a scheme as http://, and accepts only proxies reached by CONNECT.
+// A value that names a scheme must parse as is, so a typo cannot turn into another host.
+func validProxyURL(value string) bool {
+	if !strings.Contains(value, "://") {
+		value = "http://" + value
+	}
+	u, err := url.Parse(value)
+	if err != nil {
+		return false
+	}
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
+}
+
+// proxyHint adds the proxy settings to connection diagnostics when the user opted in.
+func proxyHint() string {
+	if os.Getenv(proxyOptIn) == "1" {
+		return ". With ROKADOC_USE_PROXY=1, also check HTTPS_PROXY, NO_PROXY and the proxy account"
+	}
+	return ""
 }
 
 func requestURL(config credentials, path string, query url.Values) (*url.URL, error) {
@@ -87,7 +138,7 @@ func networkError(err error) error {
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &network) && network.Timeout():
 		return errors.New("rokadoc request timed out")
 	default:
-		return errors.New("rokadoc connection failed. Check network access and the server's TLS certificate")
+		return errors.New("rokadoc connection failed. Check network access and the server's TLS certificate" + proxyHint())
 	}
 }
 

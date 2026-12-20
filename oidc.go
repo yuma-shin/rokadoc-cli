@@ -299,7 +299,7 @@ func identityNetworkError(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return networkError(err)
 	}
-	return errors.New("could not reach the identity provider. Check network access and its TLS certificate")
+	return errors.New("could not reach the identity provider. Check network access and its TLS certificate" + proxyHint())
 }
 
 // identityRejection reports only a short OAuth error code; descriptions may echo request data.
@@ -329,7 +329,7 @@ func oauthError(ctx context.Context, action string, err error) error {
 		}
 		return identityRejection(action, rejected.ErrorCode, status, false)
 	}
-	return errors.New("could not complete the " + action + " with the identity provider. Check network access and its TLS certificate")
+	return errors.New("could not complete the " + action + " with the identity provider. Check network access and its TLS certificate" + proxyHint())
 }
 
 type oidcProvider struct {

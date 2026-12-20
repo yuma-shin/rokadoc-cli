@@ -22,6 +22,8 @@ var version = strings.TrimSpace(bundledVersion)
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	store := osCredentialStore()
+	client := newHTTPClient()
+	proxyErr := configureProxy(client.Transport.(*http.Transport), os.Getenv)
 	app := cli{
 		out:              os.Stdout,
 		stdoutIsTerminal: term.IsTerminal(int(os.Stdout.Fd())),
@@ -31,7 +33,8 @@ func main() {
 		logout:           store.logout,
 		tokens:           osTokenStore(),
 		openBrowser:      openSystemBrowser,
-		http:             newHTTPClient(),
+		http:             client,
+		proxyErr:         proxyErr,
 	}
 	code := runCommand(ctx, app, os.Args[1:])
 	app.http.CloseIdleConnections()
@@ -61,4 +64,6 @@ type cli struct {
 	tokens           tokenStore
 	openBrowser      func(string) error
 	http             *http.Client
+	// proxyErr reports invalid proxy settings for any command that may connect.
+	proxyErr error
 }

@@ -48,6 +48,10 @@ func (c cli) run(ctx context.Context, args []string) error {
 		}
 		return usageError("unknown command. See rokadoc-cli --help")
 	}
+	// Check the proxy settings before reading credentials; help needs no network.
+	if c.proxyErr != nil && !(len(args) == 3 && isHelp(args[2])) {
+		return c.proxyErr
+	}
 	command := args[0] + " " + args[1]
 	args = args[2:]
 	switch command {
@@ -173,6 +177,10 @@ func (c cli) help(group string) bool {
 	}
 	if found {
 		fmt.Fprintln(c.out, "\nRun rokadoc-cli <command> <action> --help for flags.")
+	}
+	if group == "" {
+		// Indented lines are commands; keep this note unindented for scripts that parse them.
+		fmt.Fprintln(c.out, "\nThe CLI connects directly by default. Set ROKADOC_USE_PROXY=1 to use HTTPS_PROXY and NO_PROXY\nfor rokadoc and the OIDC identity provider.")
 	}
 	return found
 }
