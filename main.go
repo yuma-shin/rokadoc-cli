@@ -29,6 +29,8 @@ func main() {
 		load:             store.load,
 		save:             store.save,
 		logout:           store.logout,
+		tokens:           osTokenStore(),
+		openBrowser:      openSystemBrowser,
 		http:             newHTTPClient(),
 	}
 	code := runCommand(ctx, app, os.Args[1:])
@@ -56,5 +58,7 @@ type cli struct {
 	load             func() (credentials, error)
 	save             func(credentials) error
 	logout           func() error
+	tokens           tokenStore
+	openBrowser      func(string) error
 	http             *http.Client
 }

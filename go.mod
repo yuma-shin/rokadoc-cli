@@ -6,6 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/go-keyring/keyring v0.4.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/term v0.49.0
 )
 

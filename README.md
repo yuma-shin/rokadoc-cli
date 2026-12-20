@@ -105,7 +105,7 @@ rokadoc-cli auth login
 rokadoc-cli auth status
 ```
 
-`auth login` は API キーと Base URL の両方を、入力を表示しない対話プロンプトで受け取ります。Base URL を空欄にすると公式の `https://api.rokadoc.ntt.com` を保存します。再度ログインすると保存済みの組み合わせを更新します。`auth status` はローカルの保存状態を確認します。`auth logout` でローカルの登録を削除できます。API キーの発行・無効化は rokadoc の管理画面で行います。 [API キーの発行・管理](https://docs.rokadoc.ntt.com/docs/api/api-key)
+`auth login` は `--method` を省略すると API キーで認証します。API キーと Base URL の両方を、入力を表示しない対話プロンプトで受け取ります。Base URL を空欄にすると公式の `https://api.rokadoc.ntt.com` を保存します。再度ログインすると保存済みの組み合わせを更新します。`auth status` はローカルの保存状態を確認します。`auth logout` でローカルの登録を削除できます。API キーの発行・無効化は rokadoc の管理画面で行います。 [API キーの発行・管理](https://docs.rokadoc.ntt.com/docs/api/api-key)
 
 | OS | 保存先と動作条件 |
 | --- | --- |
@@ -113,7 +113,26 @@ rokadoc-cli auth status
 | macOS | ユーザーの Keychain |
 | Linux | ユーザーの D-Bus セッション上で利用できる Secret Service。GNOME Keyring などを起動し、コレクションをアンロックしてください。 |
 
-CLI は HTTPS と既定の証明書検証を使用し、接続先へのリダイレクトを拒否します。環境変数による HTTP プロキシ設定を使わず直接接続します。HTTP エラー時の標準エラー出力はステータスなどに限定します。Go の HTTP/2 デバッグログには認証ヘッダーが含まれるため、`GODEBUG` に `http2debug=1` または `http2debug=2` が含まれる場合、API コマンドは資格情報を読み出す前に終了コード `1` で停止します。該当設定を取り除いてから再実行してください。認証情報や実在の個人情報を含む文書・検索結果・回答などは、この CLI で扱わないでください。利用前に対象データとアクセス権を確認してください。
+#### OIDC（エンタープライズ版）
+
+Microsoft Entra ID などの IdP と OIDC で連携したエンタープライズ環境では、API キーの代わりに IdP へサインインして取得したアクセストークンを `Authorization: Bearer` ヘッダーで送ります。Base URL、発行者（Issuer）、クライアント ID、スコープは環境の管理者に確認してください。
+
+```text
+rokadoc-cli auth login --method oidc
+rokadoc-cli auth login --method oidc --device-code
+rokadoc-cli auth login --method oidc --base-url https://rokadoc.example.com \
+  --issuer https://login.microsoftonline.com/TENANT_ID/v2.0 \
+  --client-id CLIENT_ID --scope api://APP_ID_URI/user_impersonation
+```
+
+- 既定では PKCE 付き認可コードフローを使い、ブラウザーでサインインした結果を `http://localhost:<空きポート>` で受け取ります。ブラウザーが開かない場合は、標準エラー出力に表示した URL を開いてください。`--device-code` を指定すると Device Code フローを使い、表示された URL とコードを別の端末で入力してサインインします。
+- フラグで指定しなかった設定は端末で入力を求めます。端末がない場合は入力を待たずに終了コード `1` で終了します。`--timeout`（既定 5 分）は入力後のサインイン全体の制限時間です。
+- 発行者の `/.well-known/openid-configuration` を取得し、記載された発行者が指定値と一致し、各エンドポイントが HTTPS であることを確認します。Entra ID では発行者にテナント ID を含む `https://login.microsoftonline.com/TENANT_ID/v2.0` を指定します。
+- リフレッシュトークンを受け取るため、スコープに `offline_access` を自動で加えます。アクセストークンとリフレッシュトークンは OS の資格情報ストアに保存します。Windows の資格情報マネージャーの 1 項目あたりの上限に収めるため、複数の項目に分けて保存します。トークンは取得時の Base URL と IdP の設定に結び付けます。保存済みの設定と一致しないトークンは送信せず、再ログインを求めます。アクセストークンの期限が近い場合は、API の呼び出し前にリフレッシュトークンで更新します。リフレッシュトークンがない場合は、アクセストークンを期限まで使います。更新が拒否された場合は、再度 `auth login --method oidc` を実行してください。
+- `auth status` は認証方式（`api-key` または `oidc`）を 2 行目に表示します。`auth logout` はローカルのトークンも削除しますが、IdP 側のセッションやトークンは失効させません。
+- Entra ID のアプリ登録は、パブリッククライアントとして「モバイル アプリケーションとデスクトップ アプリケーション」のリダイレクト URI に `http://localhost` を登録します。Device Code フローを使う場合は「パブリック クライアント フローを許可する」を有効にします。クライアントシークレットは使いません。
+
+CLI は HTTPS と既定の証明書検証を使用し、接続先へのリダイレクトを拒否します。環境変数による HTTP プロキシ設定を使わず直接接続します。OIDC の IdP への通信も同様です。HTTP エラー時の標準エラー出力はステータスなどに限定します。Go の HTTP/2 デバッグログには認証ヘッダーが含まれるため、`GODEBUG` に `http2debug=1` または `http2debug=2` が含まれる場合、API コマンドは資格情報を読み出す前に終了コード `1` で停止します。該当設定を取り除いてから再実行してください。認証情報や実在の個人情報を含む文書・検索結果・回答などは、この CLI で扱わないでください。利用前に対象データとアクセス権を確認してください。
 
 ## 使い方
 

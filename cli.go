@@ -51,7 +51,9 @@ func (c cli) run(ctx context.Context, args []string) error {
 	command := args[0] + " " + args[1]
 	args = args[2:]
 	switch command {
-	case "auth login", "auth status", "auth logout":
+	case "auth login":
+		return c.runLogin(ctx, args)
+	case "auth status", "auth logout":
 		if len(args) == 1 && isHelp(args[0]) {
 			fmt.Fprintln(c.out, "Usage: rokadoc-cli", command)
 			return nil
@@ -59,22 +61,17 @@ func (c cli) run(ctx context.Context, args []string) error {
 		if len(args) != 0 {
 			return usageError("this command accepts no arguments")
 		}
-		switch command {
-		case "auth login":
-			return c.login()
-		case "auth logout":
+		if command == "auth logout" {
 			if err := c.logout(); err != nil {
+				return err
+			}
+			if err := c.tokens.clear(); err != nil {
 				return err
 			}
 			fmt.Fprintln(c.errOut, "Removed local credentials from the OS keyring.")
 			return nil
-		default:
-			if _, err := awaitResult(ctx, c.load); err != nil {
-				return err
-			}
-			fmt.Fprintln(c.out, "Credentials are configured in the OS keyring.")
-			return nil
 		}
+		return c.status(ctx)
 	case "spaces id":
 		return c.runSpaceID(ctx, args)
 	}
@@ -86,6 +83,69 @@ func (c cli) run(ctx context.Context, args []string) error {
 	return usageError("unknown command. See rokadoc-cli --help")
 }
 
+// runLogin keeps the API key prompt as the default and adds OIDC sign-in behind --method oidc.
+func (c cli) runLogin(ctx context.Context, args []string) error {
+	f := c.flags("auth login", "Save credentials in the OS keyring. The API key method prompts for the Base URL and API key.\n"+
+		"The oidc method signs in through the identity provider in a browser with PKCE, or with --device-code on another device,\n"+
+		"and prompts in a terminal for settings that are not given as flags.")
+	method := f.String("method", "api-key", "authentication method: api-key or oidc")
+	var settings oidcLogin
+	f.StringVar(&settings.baseURL, "base-url", "", "rokadoc API Base URL (oidc only)")
+	f.StringVar(&settings.issuer, "issuer", "", "OIDC issuer URL, e.g. https://login.microsoftonline.com/TENANT_ID/v2.0 (oidc only)")
+	f.StringVar(&settings.clientID, "client-id", "", "OIDC client ID of the public client application (oidc only)")
+	f.StringVar(&settings.scope, "scope", "", "space-separated scopes for the rokadoc API; offline_access is added (oidc only)")
+	f.BoolVar(&settings.device, "device-code", false, "sign in with a code on another device instead of a local browser (oidc only)")
+	f.DurationVar(&settings.timeout, "timeout", 5*time.Minute, "time limit for the OIDC sign-in after the prompts (oidc only)")
+	if err := parseFlags(f, args); err != nil {
+		return ignoreHelp(err)
+	}
+	var oidcOnly []string
+	f.Visit(func(flag *flag.Flag) {
+		if flag.Name != "method" {
+			oidcOnly = append(oidcOnly, flag.Name)
+		}
+	})
+	switch *method {
+	case "api-key":
+		if len(oidcOnly) != 0 {
+			return usageError("--" + oidcOnly[0] + " requires --method oidc")
+		}
+		return c.loginAPIKey()
+	case "oidc":
+	default:
+		return usageError("--method must be api-key or oidc")
+	}
+	for _, name := range oidcOnly {
+		if value := f.Lookup(name).Value.String(); value == "" {
+			return usageError("--" + name + " must not be empty")
+		}
+	}
+	if settings.timeout <= 0 {
+		return usageError("--timeout must be positive")
+	}
+	if err := validateOIDCSettings(&settings); err != nil {
+		return usageError(err.Error())
+	}
+	return c.loginOIDC(ctx, settings)
+}
+
+func (c cli) status(ctx context.Context) error {
+	config, err := awaitResult(ctx, c.load)
+	if err != nil {
+		return err
+	}
+	method := "api-key"
+	if config.usesOIDC() {
+		if _, err := c.boundToken(ctx, config); err != nil {
+			return err
+		}
+		method = "oidc"
+	}
+	fmt.Fprintln(c.out, "Credentials are configured in the OS keyring.")
+	fmt.Fprintln(c.out, "Authentication method:", method)
+	return nil
+}
+
 func isHelp(value string) bool { return value == "--help" || value == "-h" }
 
 func (c cli) help(group string) bool {
@@ -93,7 +153,7 @@ func (c cli) help(group string) bool {
 		fmt.Fprintln(c.out, "Usage: rokadoc-cli <command> <action> [flags]\n\nCommands:")
 	}
 	commands := []struct{ name, summary string }{
-		{"auth login", "Save the API key and Base URL in the OS keyring"},
+		{"auth login", "Save an API key or OIDC sign-in and the Base URL in the OS keyring"},
 		{"auth status", "Check for saved credentials"},
 		{"auth logout", "Remove saved credentials"},
 		{"spaces id", "Resolve an exact space name to its ID"},

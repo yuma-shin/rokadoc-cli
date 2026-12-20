@@ -22,9 +22,14 @@ const (
 )
 
 type credentials struct {
-	BaseURL string `json:"base_url"`
-	APIKey  string `json:"api_key"`
+	BaseURL string     `json:"base_url"`
+	APIKey  string     `json:"api_key,omitempty"`
+	OIDC    oidcConfig `json:"oidc,omitzero"`
+	// accessToken is the OIDC bearer token for this invocation and is never stored here.
+	accessToken string
 }
+
+func (c credentials) usesOIDC() bool { return c.OIDC != (oidcConfig{}) }
 
 // net/http reads GODEBUG during initialization and checks for either substring,
 // even if another entry later disables it. Changing the environment here is too late.
@@ -38,7 +43,15 @@ func (c cli) requestCredentials(ctx context.Context) (credentials, error) {
 	if httpDebugAtStartup || unsafeHTTPDebug(os.Getenv("GODEBUG")) {
 		return credentials{}, errors.New("disable HTTP/2 debugging in GODEBUG before using the API")
 	}
-	return awaitResult(ctx, c.load)
+	config, err := awaitResult(ctx, c.load)
+	if err != nil || !config.usesOIDC() {
+		return config, err
+	}
+	config.accessToken, err = c.accessToken(ctx, config)
+	if err != nil {
+		return credentials{}, err
+	}
+	return config, nil
 }
 
 func validateBaseURL(value string) (*url.URL, error) {
@@ -83,7 +96,7 @@ func (s credentialStore) load() (credentials, error) {
 	}
 	defer clear(data)
 	var config credentials
-	if json.Unmarshal(data, &config) != nil || !validAPIKey(config.APIKey) {
+	if json.Unmarshal(data, &config) != nil || !validMethod(config) {
 		return credentials{}, errors.New("invalid keyring entry. Run rokadoc-cli auth login again")
 	}
 	if _, err := validateBaseURL(config.BaseURL); err != nil {
@@ -92,7 +105,15 @@ func (s credentialStore) load() (credentials, error) {
 	return config, nil
 }
 
-func (c cli) login() error {
+// validMethod accepts either an API key or an OIDC configuration, never both.
+func validMethod(config credentials) bool {
+	if config.usesOIDC() {
+		return config.APIKey == "" && config.OIDC.valid()
+	}
+	return validAPIKey(config.APIKey)
+}
+
+func (c cli) loginAPIKey() error {
 	config, err := c.readLogin()
 	if err != nil {
 		return err
@@ -100,6 +121,8 @@ func (c cli) login() error {
 	if err := c.save(config); err != nil {
 		return err
 	}
+	// A previous OIDC sign-in is no longer referenced; failing to remove it is harmless.
+	_ = c.tokens.clear()
 	fmt.Fprintln(c.errOut, "Saved credentials to the OS keyring.")
 	return nil
 }
@@ -117,25 +140,84 @@ func (s credentialStore) save(config credentials) error {
 	return nil
 }
 
-func (c cli) readLogin() (credentials, error) {
+func (c cli) readLogin() (config credentials, err error) {
+	err = c.withTerminal("auth login requires a terminal for hidden input", func(terminal *term.Terminal) error {
+		config, err = readLoginFields(terminal.ReadPassword)
+		return err
+	})
+	return config, err
+}
+
+// withTerminal runs prompts on the controlling terminal and never waits on a pipe.
+func (c cli) withTerminal(required string, prompt func(*term.Terminal) error) error {
 	fd := int(os.Stdin.Fd())
-	if !term.IsTerminal(fd) || !term.IsTerminal(int(c.errOut.Fd())) {
-		return credentials{}, errors.New("auth login requires a terminal for hidden input")
+	if c.errOut == nil || !term.IsTerminal(fd) || !term.IsTerminal(int(c.errOut.Fd())) {
+		return errors.New(required)
 	}
 	state, err := term.MakeRaw(fd)
 	if err != nil {
-		return credentials{}, errors.New("could not enable hidden terminal input")
+		return errors.New("could not enable terminal input")
 	}
 	defer term.Restore(fd, state)
 	terminal := term.NewTerminal(struct {
 		io.Reader
 		io.Writer
 	}{os.Stdin, c.errOut}, "")
-	config, err := readLoginFields(terminal.ReadPassword)
+	err = prompt(terminal)
 	if err != nil {
 		fmt.Fprint(c.errOut, "\r\n")
 	}
-	return config, err
+	return err
+}
+
+// promptOIDC asks for the settings that were not given as flags. They are not secret.
+func (c cli) promptOIDC(settings oidcLogin) (oidcLogin, error) {
+	err := c.withTerminal("auth login --method oidc requires a terminal or the --base-url, --issuer, --client-id, and --scope flags", func(terminal *term.Terminal) error {
+		read := func(prompt string) (string, error) {
+			terminal.SetPrompt(prompt)
+			line, err := terminal.ReadLine()
+			if err != nil {
+				return "", errors.New("input interrupted")
+			}
+			return strings.TrimSpace(line), nil
+		}
+		var err error
+		settings, err = readOIDCFields(settings, read)
+		return err
+	})
+	return settings, err
+}
+
+func readOIDCFields(settings oidcLogin, read func(string) (string, error)) (oidcLogin, error) {
+	fields := []struct {
+		value  *string
+		prompt string
+	}{
+		{&settings.baseURL, "Base URL (Enter for " + defaultBaseURL + "): "},
+		{&settings.issuer, "OIDC issuer URL: "},
+		{&settings.clientID, "OIDC client ID: "},
+		{&settings.scope, "Scope for the rokadoc API: "},
+	}
+	for _, field := range fields {
+		if *field.value != "" {
+			continue
+		}
+		value, err := read(field.prompt)
+		if err != nil {
+			return oidcLogin{}, err
+		}
+		if value == "" && field.value == &settings.baseURL {
+			value = defaultBaseURL
+		}
+		if value == "" {
+			return oidcLogin{}, errors.New("the OIDC settings must not be empty")
+		}
+		*field.value = value
+	}
+	if err := validateOIDCSettings(&settings); err != nil {
+		return oidcLogin{}, err
+	}
+	return settings, nil
 }
 
 func readLoginFields(read func(string) (string, error)) (credentials, error) {

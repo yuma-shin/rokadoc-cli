@@ -54,7 +54,11 @@ func (c cli) request(ctx context.Context, config credentials, method string, tar
 	if err != nil {
 		return nil, errors.New("could not create rokadoc request")
 	}
-	request.Header.Set("api-key", config.APIKey)
+	if config.usesOIDC() {
+		request.Header.Set("Authorization", "Bearer "+config.accessToken)
+	} else {
+		request.Header.Set("api-key", config.APIKey)
+	}
 	request.Header.Set("Accept", accept)
 	if space != "" {
 		request.Header.Set("space-id", space)
