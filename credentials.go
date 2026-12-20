@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,21 @@ type credentials struct {
 	APIKey  string `json:"api_key"`
 }
 
+// net/http reads GODEBUG during initialization and checks for either substring,
+// even if another entry later disables it. Changing the environment here is too late.
+var httpDebugAtStartup = unsafeHTTPDebug(os.Getenv("GODEBUG"))
+
+func unsafeHTTPDebug(debug string) bool {
+	return strings.Contains(debug, "http2debug=1") || strings.Contains(debug, "http2debug=2")
+}
+
+func (c cli) requestCredentials(ctx context.Context) (credentials, error) {
+	if httpDebugAtStartup || unsafeHTTPDebug(os.Getenv("GODEBUG")) {
+		return credentials{}, errors.New("disable HTTP/2 debugging in GODEBUG before using the API")
+	}
+	return awaitResult(ctx, c.load)
+}
+
 func validateBaseURL(value string) (*url.URL, error) {
 	u, err := url.Parse(value)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
@@ -43,8 +59,22 @@ func validAPIKey(key string) bool {
 	return key != "" && strings.IndexFunc(key, func(r rune) bool { return r < 33 || r > 126 }) == -1
 }
 
-func loadCredentials() (credentials, error) {
-	data, err := keyring.Get(keyringService, keyringAccount)
+type credentialStore struct {
+	get    func() ([]byte, error)
+	set    func([]byte) error
+	remove func() error
+}
+
+func osCredentialStore() credentialStore {
+	return credentialStore{
+		get:    func() ([]byte, error) { return keyring.Get(keyringService, keyringAccount) },
+		set:    func(data []byte) error { return keyring.Set(keyringService, keyringAccount, data) },
+		remove: func() error { return keyring.Delete(keyringService, keyringAccount) },
+	}
+}
+
+func (s credentialStore) load() (credentials, error) {
+	data, err := s.get()
 	if errors.Is(err, keyring.ErrNotFound) {
 		return credentials{}, errors.New("credentials are missing. Run rokadoc-cli auth login in a terminal")
 	}
@@ -67,15 +97,23 @@ func (c cli) login() error {
 	if err != nil {
 		return err
 	}
+	if err := c.save(config); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.errOut, "Saved credentials to the OS keyring.")
+	return nil
+}
+
+func (s credentialStore) save(config credentials) error {
+	// #nosec G117 -- This serialization is only passed to the OS keyring and its buffer is cleared below.
 	data, err := json.Marshal(config)
 	if err != nil {
 		return errors.New("could not encode credentials")
 	}
 	defer clear(data)
-	if err := keyring.Set(keyringService, keyringAccount, data); err != nil {
+	if err := s.set(data); err != nil {
 		return errors.New("could not save credentials to the OS keyring. Check that it is available and unlocked")
 	}
-	fmt.Fprintln(c.errOut, "Saved credentials to the OS keyring.")
 	return nil
 }
 
@@ -93,9 +131,16 @@ func (c cli) readLogin() (credentials, error) {
 		io.Reader
 		io.Writer
 	}{os.Stdin, c.errOut}, "")
-	base, err := terminal.ReadPassword("Base URL (Enter for " + defaultBaseURL + "): ")
+	config, err := readLoginFields(terminal.ReadPassword)
 	if err != nil {
 		fmt.Fprint(c.errOut, "\r\n")
+	}
+	return config, err
+}
+
+func readLoginFields(read func(string) (string, error)) (credentials, error) {
+	base, err := read("Base URL (Enter for " + defaultBaseURL + "): ")
+	if err != nil {
 		return credentials{}, errors.New("input interrupted while reading the base URL")
 	}
 	if base == "" {
@@ -105,9 +150,8 @@ func (c cli) readLogin() (credentials, error) {
 	if err != nil {
 		return credentials{}, err
 	}
-	key, err := terminal.ReadPassword("API key: ")
+	key, err := read("API key: ")
 	if err != nil {
-		fmt.Fprint(c.errOut, "\r\n")
 		return credentials{}, errors.New("API key input interrupted")
 	}
 	if !validAPIKey(key) {
@@ -116,10 +160,9 @@ func (c cli) readLogin() (credentials, error) {
 	return credentials{BaseURL: u.String(), APIKey: key}, nil
 }
 
-func (c cli) logout() error {
-	if err := keyring.Delete(keyringService, keyringAccount); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+func (s credentialStore) logout() error {
+	if err := s.remove(); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		return errors.New("could not remove credentials from the OS keyring")
 	}
-	fmt.Fprintln(c.errOut, "Removed local credentials from the OS keyring.")
 	return nil
 }

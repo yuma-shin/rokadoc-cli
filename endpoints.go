@@ -1,6 +1,10 @@
 package main
 
-import "net/http"
+import (
+	"fmt"
+	"net/http"
+	"strings"
+)
 
 type spaceLocation string
 
@@ -18,6 +22,33 @@ type endpoint struct {
 	required                       []string
 	accept                         string
 	download                       bool
+}
+
+func (e endpoint) description() string {
+	description := fmt.Sprintf("%s\n%s %s", e.summary, e.method, e.path)
+	var required []string
+	if e.space == spacePath {
+		required = append(required, "--space-id ID or --space-name NAME")
+	}
+	for _, name := range e.required {
+		switch {
+		case name == "upload_file":
+			required = append(required, "--file upload_file=PATH")
+		case name == "encoded_flow":
+			required = append(required, "--flow-json PATH or --form encoded_flow=B64")
+		case e.multipart:
+			required = append(required, "--form "+name+"=VALUE or --form-file "+name+"=PATH")
+		default:
+			required = append(required, "--query "+name+"=VALUE or --query-file "+name+"=PATH")
+		}
+	}
+	if e.download {
+		required = append(required, "--output PATH or --output -")
+	}
+	if len(required) > 0 {
+		description += "\n\nRequired:\n  " + strings.Join(required, "\n  ")
+	}
+	return description
 }
 
 const (

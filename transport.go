@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -24,7 +25,6 @@ func newHTTPClient() *http.Client {
 			ForceAttemptHTTP2:      true,
 			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
 			TLSHandshakeTimeout:    15 * time.Second,
-			ResponseHeaderTimeout:  2 * time.Minute,
 			IdleConnTimeout:        30 * time.Second,
 			MaxResponseHeaderBytes: 1 << 20,
 		},
@@ -39,6 +39,9 @@ func requestURL(config credentials, path string, query url.Values) (*url.URL, er
 	}
 	u.Path += path
 	u.RawQuery = query.Encode()
+	if len(u.RawQuery) > maxInputSize {
+		return nil, queryTooLarge
+	}
 	return u, nil
 }
 
@@ -65,7 +68,8 @@ func (c cli) request(ctx context.Context, config credentials, method string, tar
 		return nil, networkError(err)
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		response.Body.Close()
+		// Preserve the HTTP rejection as the diagnostic if closing the discarded body fails.
+		_ = response.Body.Close()
 		return nil, httpError(response.StatusCode)
 	}
 	return response, nil
@@ -107,6 +111,9 @@ func (c cli) resolveSpace(ctx context.Context, config credentials, name string) 
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxInputSize)).Decode(&result); err != nil || result.Data == nil {
+		if err := ctx.Err(); err != nil {
+			return "", networkError(err)
+		}
 		return "", errors.New("rokadoc returned an invalid space list")
 	}
 	var id string
@@ -128,40 +135,101 @@ func (c cli) resolveSpace(ctx context.Context, config credentials, name string) 
 	return id, nil
 }
 
-func writeResponse(response *http.Response, err error, e endpoint, out io.Writer) error {
+func writeResponse(ctx context.Context, response *http.Response, err error, e endpoint, out io.Writer, display, stdout bool) error {
 	if err != nil {
 		return err
 	}
 	defer response.Body.Close()
+	if e.download && (response.StatusCode != http.StatusOK || response.Header.Get("Content-Range") != "") {
+		return fmt.Errorf("expected a complete download, got HTTP %d", response.StatusCode)
+	}
 	if e.accept != "" && e.accept != "*/*" {
 		mediaType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
 		if mediaType != e.accept {
 			return fmt.Errorf("rokadoc did not return %s", e.accept)
 		}
 	}
-	if e.accept == eventType {
-		return streamEvents(response.Body, out)
-	}
-	if _, err := io.Copy(out, response.Body); err != nil {
-		return errors.New("could not read or write the complete rokadoc response")
-	}
-	return nil
+	return writeOutput(ctx, out, stdout, func(w io.Writer) error {
+		if e.accept == eventType {
+			return streamEvents(response.Body, w, display)
+		}
+		var copyErr error
+		if display {
+			copyErr = copyTerminalText(w, response.Body)
+		} else {
+			_, copyErr = io.Copy(w, response.Body)
+		}
+		if copyErr != nil {
+			return errors.New("could not read or write the complete rokadoc response")
+		}
+		return nil
+	})
 }
 
-func streamEvents(body io.Reader, out io.Writer) error {
+// Keep the original terminator in the token for byte-preserving pipe/file output.
+func eventLines() bufio.SplitFunc {
+	// Remember the scanned prefix across short reads of a long line.
+	offset := 0
+	previousCR := false
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		i := bytes.IndexAny(data[offset:], "\r\n")
+		if i < 0 {
+			if atEOF && len(data) > 0 {
+				return len(data), data, nil
+			}
+			offset = len(data)
+			return 0, nil, nil
+		}
+		i += offset
+		end := i + 1
+		if data[i] == '\r' {
+			// A second bare CR finishes an event even if the server keeps the stream open.
+			if end == len(data) && !atEOF && !(i == 0 && previousCR) {
+				offset = i
+				return 0, nil, nil
+			}
+			if end < len(data) && data[end] == '\n' {
+				end++
+			}
+		}
+		previousCR = data[end-1] == '\r'
+		offset = 0
+		return end, data[:end], nil
+	}
+}
+
+func streamEvents(body io.Reader, out io.Writer, display bool) error {
 	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 64*1024), maxInputSize)
+	scanner.Split(eventLines())
+	scanner.Buffer(make([]byte, 64*1024), maxInputSize+2)
 	var data strings.Builder
+	first := true
 	for scanner.Scan() {
-		line := scanner.Text()
-		if _, err := fmt.Fprintln(out, line); err != nil {
+		raw := scanner.Text()
+		line := strings.TrimRight(raw, "\r\n")
+		if first {
+			line = strings.TrimPrefix(line, "\ufeff")
+			first = false
+		}
+		if len(line) > maxInputSize {
+			return errors.New("the Agent Flow line exceeds 16 MiB")
+		}
+		shown := raw
+		if display {
+			shown = terminalText(line) + "\n"
+		}
+		if _, err := io.WriteString(out, shown); err != nil {
 			return errors.New("could not write Agent Flow events")
 		}
-		if value, ok := strings.CutPrefix(line, "data:"); ok {
-			if data.Len()+len(value) >= maxInputSize {
+		if value, ok := strings.CutPrefix(line, "data:"); ok || line == "data" {
+			if !ok {
+				value = ""
+			}
+			value = strings.TrimPrefix(value, " ")
+			if data.Len()+len(value) > maxInputSize {
 				return errors.New("the Agent Flow event exceeds 16 MiB")
 			}
-			data.WriteString(strings.TrimPrefix(value, " "))
+			data.WriteString(value)
 			data.WriteByte('\n')
 		}
 		if line != "" || data.Len() == 0 {
@@ -175,7 +243,7 @@ func streamEvents(body io.Reader, out io.Writer) error {
 		var event struct {
 			Type string `json:"type"`
 		}
-		if err := json.Unmarshal([]byte(payload), &event); err != nil {
+		if err := json.Unmarshal([]byte(payload), &event); err != nil || event.Type == "" {
 			return errors.New("rokadoc returned an invalid Agent Flow event")
 		}
 		switch event.Type {
@@ -184,6 +252,12 @@ func streamEvents(body io.Reader, out io.Writer) error {
 		case "error":
 			return errors.New("rokadoc reported an Agent Flow error")
 		}
+	}
+	if err := scanner.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return errors.New("the Agent Flow line exceeds 16 MiB")
+		}
+		return errors.New("could not read the Agent Flow stream")
 	}
 	return errors.New("the Agent Flow stream ended before a completion or interrupt event")
 }

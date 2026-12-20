@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -42,7 +43,7 @@ func TestMain(m *testing.M) {
 			os.Exit(99)
 		}
 		client.Transport.(*http.Transport).TLSClientConfig.RootCAs = roots
-		app := cli{out: os.Stdout, errOut: os.Stderr, http: client, load: func() (credentials, error) {
+		app := cli{out: os.Stdout, stdoutIsTerminal: os.Getenv("ROKADOC_SPEC_TERMINAL") == "true", errOut: os.Stderr, http: client, load: func() (credentials, error) {
 			return credentials{BaseURL: os.Getenv("ROKADOC_SPEC_URL"), APIKey: fixtureKey}, nil
 		}}
 		os.Exit(runCommand(context.Background(), app, os.Args[2:]))
@@ -57,6 +58,11 @@ type cliResult struct {
 
 func invokeCLI(t *testing.T, server *httptest.Server, args ...string) cliResult {
 	t.Helper()
+	return invokeCLIWithOutput(t, server, false, args...)
+}
+
+func invokeCLIWithOutput(t *testing.T, server *httptest.Server, terminal bool, args ...string) cliResult {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	executable, err := os.Executable()
@@ -65,7 +71,7 @@ func invokeCLI(t *testing.T, server *httptest.Server, args ...string) cliResult 
 	}
 	cmd := exec.CommandContext(ctx, executable, append([]string{"__rokadoc_contract_test"}, args...)...)
 	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
-	cmd.Env = append(cmd.Environ(), "ROKADOC_SPEC_URL="+server.URL, "ROKADOC_SPEC_CA="+string(cert))
+	cmd.Env = append(cmd.Environ(), "ROKADOC_SPEC_URL="+server.URL, "ROKADOC_SPEC_CA="+string(cert), "ROKADOC_SPEC_TERMINAL="+strconv.FormatBool(terminal))
 	return commandResult(t, cmd)
 }
 
@@ -88,7 +94,7 @@ func commandResult(t *testing.T, cmd *exec.Cmd) cliResult {
 // from the rokadoc API reference and the reference implementation of spaces/join.
 // https://docs.rokadoc.ntt.com/docs/api/
 // https://github.com/yuma-shin/rokadoc-mcp-server
-func TestRESTCommandContracts(t *testing.T) {
+func TestRESTCommandContracts_REQ_001(t *testing.T) {
 	input := filepath.Join(t.TempDir(), "input.pdf")
 	flowFile := filepath.Join(t.TempDir(), "flow.json")
 	writeFixture(t, input, "%PDF-test\x00\r\n")
@@ -208,7 +214,7 @@ func writeFixture(t *testing.T, path, contents string) {
 	}
 }
 
-func TestSpaceSelection(t *testing.T) {
+func TestSpaceSelection_REQ_002(t *testing.T) {
 	for _, tc := range []struct {
 		name, spaces string
 		args         []string
@@ -250,7 +256,7 @@ func TestSpaceSelection(t *testing.T) {
 	}
 }
 
-func TestFailuresProtectCredentialsAndOutput(t *testing.T) {
+func TestFailuresProtectCredentialsAndOutput_REQ_003(t *testing.T) {
 	var redirected, requests atomic.Int32
 	receiver := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		redirected.Add(1)
@@ -311,7 +317,28 @@ func TestFailuresProtectCredentialsAndOutput(t *testing.T) {
 	}
 }
 
-func TestAgentFlowTerminalEvents(t *testing.T) {
+func TestDownloadTimeoutRemovesIncompleteFile_REQ_003(t *testing.T) {
+	sent := make(chan struct{}, 1)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		io.WriteString(w, "%PDF-incomplete")
+		w.(http.Flusher).Flush()
+		sent <- struct{}{}
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	out := filepath.Join(t.TempDir(), "download.pdf")
+	result := invokeCLI(t, server, "conversion", "pdf", "--conversion-id", "conversion-123", "--output", out, "--timeout", "2s")
+	if len(sent) == 0 || result.code != 1 || result.stdout != "" || !strings.Contains(result.stderr, "request timed out") {
+		t.Fatalf("expected a timeout while reading the download, got %+v", result)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected the incomplete output to be removed, got %v", err)
+	}
+}
+
+func TestAgentFlowTerminalEvents_REQ_004(t *testing.T) {
 	for _, tc := range []struct {
 		name, stream string
 		code         int
@@ -335,7 +362,63 @@ func TestAgentFlowTerminalEvents(t *testing.T) {
 	}
 }
 
-func TestMCPCommandsAreUnavailable(t *testing.T) {
+func TestTerminalOutput_REQ_011(t *testing.T) {
+	const text = "文書\x1b\u0085\u202e\r\n"
+	const escaped = "文書" + `\x1b\u0085\u202e\r` + "\n"
+	const pdf = "%PDF-fixture\x00\x1b\n"
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		switch r.URL.Path {
+		case "/v1/api/search":
+			io.WriteString(w, text)
+		case "/v1/api/agentflow":
+			w.Header().Set("Content-Type", eventType)
+			io.WriteString(w, ": "+text+"\n"+flowOutput)
+		case "/v1/user/conversions/conversion-123/downloadpdf":
+			w.Header().Set("Content-Type", "application/pdf")
+			io.WriteString(w, pdf)
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		terminal bool
+		want     string
+	}{
+		{"interactive text", []string{"search", "query", "--query", "message=fixture"}, true, escaped},
+		{"piped text", []string{"search", "query", "--query", "message=fixture"}, false, text},
+		{"interactive events", []string{"workflow", "run", "--form", "encoded_flow=e30="}, true, ": " + strings.TrimSuffix(escaped, `\r`+"\n") + "\n\n" + flowOutput},
+		{"piped PDF", []string{"conversion", "pdf", "--conversion-id", "conversion-123", "--output", "-"}, false, pdf},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := invokeCLIWithOutput(t, server, tc.terminal, tc.args...)
+			if result.code != 0 || result.stdout != tc.want || result.stderr != "" {
+				t.Fatalf("got exit %d, stdout %q, stderr %q; want stdout %q with exit 0", result.code, result.stdout, result.stderr, tc.want)
+			}
+		})
+	}
+
+	before := requests.Load()
+	result := invokeCLIWithOutput(t, server, true, "conversion", "pdf", "--conversion-id", "conversion-123", "--output", "-")
+	if result.code != 2 || result.stdout != "" || !strings.Contains(result.stderr, "terminal") || requests.Load() != before {
+		t.Fatalf("binary output to the terminal should be rejected before making a request, got exit %d, stdout %q, stderr %q", result.code, result.stdout, result.stderr)
+	}
+
+	file := filepath.Join(t.TempDir(), "download.pdf")
+	result = invokeCLIWithOutput(t, server, true, "conversion", "pdf", "--conversion-id", "conversion-123", "--output", file)
+	data, err := os.ReadFile(file)
+	if result.code != 0 || result.stdout != "" || result.stderr != "" || err != nil || string(data) != pdf {
+		t.Fatalf("expected the original binary in the output file, got %+v, data %q, err %v", result, data, err)
+	}
+}
+
+func TestMCPCommandsAreUnavailable_REQ_005(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("command made an unexpected HTTP request to %s", r.URL.Path)
 		w.WriteHeader(http.StatusBadRequest)

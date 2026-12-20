@@ -19,7 +19,7 @@ type skillCommandRow struct {
 	required    string
 }
 
-func TestSkillCommandReferenceMatchesCLI(t *testing.T) {
+func TestSkillCommandReferenceMatchesCLI_REQ_005(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 
