@@ -174,7 +174,7 @@ func TestOIDCBearerRefresh_REQ_012(t *testing.T) {
 	if err := creds.save(config); err != nil {
 		t.Fatal(err)
 	}
-	if err := tokens.save(oidcToken{AccessToken: fixtureAccess, RefreshToken: fixtureRefresh, Expiry: time.Now().Add(-time.Minute)}); err != nil {
+	if err := tokens.save(oidcToken{AccessToken: fixtureAccess, RefreshToken: fixtureRefresh, Expiry: time.Now().Add(-time.Minute), Binding: config.oidcBinding()}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -187,7 +187,7 @@ func TestOIDCBearerRefresh_REQ_012(t *testing.T) {
 		t.Errorf("token calls %d, API calls %d; want a single refresh reused by the second run", tokenCalls.Load(), apiCalls.Load())
 	}
 	stored, err := tokens.load()
-	if err != nil || stored.AccessToken != freshAccess || stored.RefreshToken != freshRefresh || time.Until(stored.Expiry) < 50*time.Minute {
+	if err != nil || stored.AccessToken != freshAccess || stored.RefreshToken != freshRefresh || time.Until(stored.Expiry) < 50*time.Minute || stored.Binding != config.oidcBinding() {
 		t.Error("refreshed token was not saved")
 	}
 	status := invokeStoredCLI(t, server, dir, nil, "auth", "status")
@@ -218,11 +218,12 @@ func TestOIDCRefreshFailure_REQ_012(t *testing.T) {
 			defer server.Close()
 			dir := t.TempDir()
 			creds, tokens := specStores(dir)
-			if err := creds.save(credentials{BaseURL: server.URL, OIDC: oidcConfig{Issuer: server.URL + "/idp", ClientID: fixtureClient, Scope: fixtureScope, TokenURL: server.URL + "/token"}}); err != nil {
+			config := credentials{BaseURL: server.URL, OIDC: oidcConfig{Issuer: server.URL + "/idp", ClientID: fixtureClient, Scope: fixtureScope, TokenURL: server.URL + "/token"}}
+			if err := creds.save(config); err != nil {
 				t.Fatal(err)
 			}
 			if tc.tokens {
-				if err := tokens.save(oidcToken{AccessToken: fixtureAccess, RefreshToken: fixtureRefresh, Expiry: time.Now()}); err != nil {
+				if err := tokens.save(oidcToken{AccessToken: fixtureAccess, RefreshToken: fixtureRefresh, Expiry: time.Now(), Binding: config.oidcBinding()}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -231,6 +232,81 @@ func TestOIDCRefreshFailure_REQ_012(t *testing.T) {
 				t.Errorf("exit %d, stderr %q", got.code, got.stderr)
 			}
 		})
+	}
+}
+
+// An interrupted sign-in to another environment must not pair its tokens with the
+// previous configuration, which would send them to the previous Base URL or IdP.
+func TestOIDCTokenBoundToConfiguration_REQ_012(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		t.Errorf("request with tokens from another configuration: %s", r.URL.Path)
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	creds, tokens := specStores(dir)
+	previous := credentials{BaseURL: server.URL, OIDC: oidcConfig{Issuer: server.URL + "/idp", ClientID: fixtureClient, Scope: fixtureScope, TokenURL: server.URL + "/token"}}
+	next := credentials{BaseURL: "https://rokadoc.example.invalid", OIDC: oidcConfig{Issuer: "https://idp.example.invalid", ClientID: "other-client", Scope: fixtureScope, TokenURL: "https://idp.example.invalid/token"}}
+	if previous.oidcBinding() == next.oidcBinding() || previous.oidcBinding() == "" {
+		t.Fatal("bindings must identify the configuration")
+	}
+	if err := creds.save(previous); err != nil {
+		t.Fatal(err)
+	}
+	for _, expiry := range []time.Time{time.Now().Add(time.Hour), time.Now().Add(-time.Hour)} {
+		if err := tokens.save(oidcToken{AccessToken: freshAccess, RefreshToken: freshRefresh, Expiry: expiry, Binding: next.oidcBinding()}); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"spaces", "list"}, {"auth", "status"}} {
+			got := invokeStoredCLI(t, server, dir, nil, args...)
+			if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "auth login --method oidc") || leaksToken(got.stderr) {
+				t.Errorf("%v: exit %d, stderr %q", args, got.code, got.stderr)
+			}
+		}
+	}
+	if requests.Load() != 0 {
+		t.Error("tokens reached the previous environment")
+	}
+}
+
+// Without a refresh token, the access token stays usable until its actual expiry.
+func TestOIDCAccessWithoutRefresh_REQ_012(t *testing.T) {
+	var apiCalls atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) { t.Error("refresh attempted without a refresh token") })
+	mux.HandleFunc("/v1/user/spaces/join", func(w http.ResponseWriter, r *http.Request) {
+		apiCalls.Add(1)
+		if r.Header.Get("Authorization") != "Bearer "+fixtureAccess {
+			t.Error("expected the cached access token")
+		}
+		io.WriteString(w, jsonOutput)
+	})
+	server := httptest.NewTLSServer(mux)
+	defer server.Close()
+	dir := t.TempDir()
+	creds, tokens := specStores(dir)
+	config := credentials{BaseURL: server.URL, OIDC: oidcConfig{Issuer: server.URL + "/idp", ClientID: fixtureClient, Scope: fixtureScope, TokenURL: server.URL + "/token"}}
+	if err := creds.save(config); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		lifetime time.Duration
+		ok       bool
+	}{{time.Minute, true}, {-time.Second, false}} {
+		if err := tokens.save(oidcToken{AccessToken: fixtureAccess, Expiry: time.Now().Add(tc.lifetime), Binding: config.oidcBinding()}); err != nil {
+			t.Fatal(err)
+		}
+		got := invokeStoredCLI(t, server, dir, nil, "spaces", "list")
+		if tc.ok && (got.code != 0 || got.stdout != jsonOutput) {
+			t.Errorf("unexpired token rejected: exit %d, stderr %q", got.code, got.stderr)
+		}
+		if !tc.ok && (got.code != 1 || !strings.Contains(got.stderr, "auth login --method oidc")) {
+			t.Errorf("expired token accepted: exit %d, stderr %q", got.code, got.stderr)
+		}
+	}
+	if apiCalls.Load() != 1 {
+		t.Errorf("API calls = %d, want 1", apiCalls.Load())
 	}
 }
 
@@ -271,8 +347,8 @@ func TestOIDCDeviceLogin_REQ_012(t *testing.T) {
 	if config, err := creds.load(); err != nil || config != want {
 		t.Errorf("saved configuration = %+v, %v", config, err)
 	}
-	if stored, err := tokens.load(); err != nil || stored.AccessToken != freshAccess || stored.RefreshToken != freshRefresh {
-		t.Error("device sign-in token was not saved")
+	if stored, err := tokens.load(); err != nil || stored.AccessToken != freshAccess || stored.RefreshToken != freshRefresh || stored.Binding != want.oidcBinding() {
+		t.Error("device sign-in token was not saved for the saved configuration")
 	}
 	status := invokeStoredCLI(t, server, dir, nil, "auth", "status")
 	if status.code != 0 || status.stdout != statusOutput+"oidc\n" {
@@ -487,6 +563,13 @@ func TestTokenStoreParts_REQ_012(t *testing.T) {
 	}
 	if got, err := store.load(); err != nil || got.AccessToken != large.AccessToken || got.RefreshToken != large.RefreshToken || !got.Expiry.Equal(expiry) {
 		t.Error("large token round trip failed")
+	}
+	full := oidcToken{AccessToken: strings.Repeat("a", maxTokenLength), RefreshToken: strings.Repeat("r", 15000), Expiry: expiry}
+	if err := store.save(full); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.load(); len(parts) != maxTokenParts || err != nil || got.RefreshToken != full.RefreshToken {
+		t.Errorf("token in %d parts did not load: %v", len(parts), err)
 	}
 	small := oidcToken{AccessToken: fixtureAccess, RefreshToken: fixtureRefresh, Expiry: expiry}
 	if err := store.save(small); err != nil {

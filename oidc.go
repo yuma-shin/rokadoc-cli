@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,11 +52,23 @@ func (o oidcConfig) valid() bool {
 	return issuerErr == nil && validClientID(o.ClientID) && validScope(o.Scope) && validEndpoint(o.TokenURL)
 }
 
+// oidcBinding identifies the Base URL and IdP settings that a token belongs to.
+func (c credentials) oidcBinding() string {
+	data, _ := json.Marshal(struct {
+		BaseURL string     `json:"base_url"`
+		OIDC    oidcConfig `json:"oidc"`
+	}{c.BaseURL, c.OIDC})
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 // oidcToken is cached in the OS keyring between invocations.
 type oidcToken struct {
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token,omitempty"`
 	Expiry       time.Time `json:"expiry"`
+	// Binding identifies the configuration that obtained the token; see oidcBinding.
+	Binding string `json:"binding"`
 }
 
 func (t oidcToken) valid() bool {
@@ -111,10 +125,7 @@ func (s tokenStore) load() (oidcToken, error) {
 	}
 	var data []byte
 	defer func() { clear(data) }()
-	for part := 0; ; part++ {
-		if part == maxTokenParts {
-			return oidcToken{}, errors.New("invalid OIDC sign-in in the OS keyring. " + reloginHint)
-		}
+	for part := 0; part < maxTokenParts; part++ {
 		chunk, err := s.get(part)
 		if errors.Is(err, keyring.ErrNotFound) {
 			if part == 0 {
@@ -185,11 +196,16 @@ func (s tokenStore) clearFrom(first int) error {
 
 // accessToken returns a cached access token or refreshes it with the saved refresh token.
 func (c cli) accessToken(ctx context.Context, config credentials) (string, error) {
-	cached, err := awaitResult(ctx, c.tokens.load)
+	cached, err := c.boundToken(ctx, config)
 	if err != nil {
 		return "", err
 	}
-	if time.Until(cached.Expiry) > tokenEarlyExpiry {
+	// Refresh early only when a refresh token can replace the access token.
+	margin := tokenEarlyExpiry
+	if cached.RefreshToken == "" {
+		margin = 0
+	}
+	if time.Until(cached.Expiry) > margin {
 		return cached.AccessToken, nil
 	}
 	if cached.RefreshToken == "" {
@@ -199,6 +215,7 @@ func (c cli) accessToken(ctx context.Context, config credentials) (string, error
 	if err != nil {
 		return "", err
 	}
+	fresh.Binding = cached.Binding
 	if _, err := awaitResult(ctx, func() (struct{}, error) { return struct{}{}, c.tokens.save(fresh) }); err != nil {
 		if ctx.Err() != nil {
 			return "", err
@@ -207,6 +224,20 @@ func (c cli) accessToken(ctx context.Context, config credentials) (string, error
 		fmt.Fprintln(c.errOut, "rokadoc-cli: warning: could not save the refreshed OIDC sign-in")
 	}
 	return fresh.AccessToken, nil
+}
+
+// boundToken loads the cached token only if the saved configuration obtained it.
+// A sign-in interrupted between saving the token and the configuration must not
+// send a token to another environment's Base URL or token endpoint.
+func (c cli) boundToken(ctx context.Context, config credentials) (oidcToken, error) {
+	cached, err := awaitResult(ctx, c.tokens.load)
+	if err != nil {
+		return oidcToken{}, err
+	}
+	if subtle.ConstantTimeCompare([]byte(cached.Binding), []byte(config.oidcBinding())) != 1 {
+		return oidcToken{}, errors.New("the saved OIDC sign-in belongs to another configuration. " + reloginHint)
+	}
+	return cached, nil
 }
 
 // refreshToken sends the scope with the refresh grant, which Entra ID requires
@@ -563,7 +594,9 @@ func (c cli) loginOIDC(ctx context.Context, settings oidcLogin) error {
 		return err
 	}
 	config := credentials{BaseURL: settings.baseURL, OIDC: oidcConfig{Issuer: settings.issuer, ClientID: settings.clientID, Scope: settings.scope, TokenURL: provider.tokenURL}}
-	// Save the token before the configuration that refers to it.
+	signIn.Binding = config.oidcBinding()
+	// Save the token before the configuration that refers to it. If the second
+	// write fails, the binding keeps the previous configuration from using it.
 	if err := c.tokens.save(signIn); err != nil {
 		return err
 	}

@@ -136,7 +136,7 @@ func (c cli) status(ctx context.Context) error {
 	}
 	method := "api-key"
 	if config.usesOIDC() {
-		if _, err := awaitResult(ctx, c.tokens.load); err != nil {
+		if _, err := c.boundToken(ctx, config); err != nil {
 			return err
 		}
 		method = "oidc"
