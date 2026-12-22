@@ -43,6 +43,11 @@ func (c cli) requestCredentials(ctx context.Context) (credentials, error) {
 	if httpDebugAtStartup || unsafeHTTPDebug(os.Getenv("GODEBUG")) {
 		return credentials{}, errors.New("disable HTTP/2 debugging in GODEBUG before using the API")
 	}
+	release, err := c.lockCredentials(ctx)
+	if err != nil {
+		return credentials{}, err
+	}
+	defer release()
 	config, err := awaitResult(ctx, c.load)
 	if err != nil || !config.usesOIDC() {
 		return config, err
@@ -52,6 +57,18 @@ func (c cli) requestCredentials(ctx context.Context) (credentials, error) {
 		return credentials{}, err
 	}
 	return config, nil
+}
+
+func (c cli) lockCredentials(ctx context.Context) (release func(), err error) {
+	if c.credentialLock == nil {
+		return func() {}, nil
+	}
+	select {
+	case c.credentialLock <- struct{}{}:
+		return func() { <-c.credentialLock }, nil
+	case <-ctx.Done():
+		return nil, networkError(ctx.Err())
+	}
 }
 
 func validateBaseURL(value string) (*url.URL, error) {

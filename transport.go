@@ -190,7 +190,7 @@ func (c cli) resolveSpace(ctx context.Context, config credentials, name string) 
 	return id, nil
 }
 
-func writeResponse(ctx context.Context, response *http.Response, err error, e endpoint, out io.Writer, display, stdout bool) error {
+func writeResponse(ctx context.Context, response *http.Response, err error, e endpoint, out io.Writer, display, stdout bool, onEvent func(kind, payload string)) error {
 	if err != nil {
 		return err
 	}
@@ -205,6 +205,9 @@ func writeResponse(ctx context.Context, response *http.Response, err error, e en
 		}
 	}
 	return writeOutput(ctx, out, stdout, func(w io.Writer) error {
+		if e.accept == eventType && onEvent != nil {
+			return scanEvents(response.Body, func(string, string) error { return nil }, onEvent)
+		}
 		if e.accept == eventType {
 			return streamEvents(response.Body, w, display)
 		}
@@ -254,6 +257,20 @@ func eventLines() bufio.SplitFunc {
 }
 
 func streamEvents(body io.Reader, out io.Writer, display bool) error {
+	return scanEvents(body, func(raw, line string) error {
+		if display {
+			raw = terminalText(line) + "\n"
+		}
+		if _, err := io.WriteString(out, raw); err != nil {
+			return errors.New("could not write Agent Flow events")
+		}
+		return nil
+	}, func(string, string) {})
+}
+
+// scanEvents passes on each line, with and without its terminator, and each
+// complete event until the stream finishes, asks for input or reports an error.
+func scanEvents(body io.Reader, onLine func(raw, line string) error, onEvent func(kind, payload string)) error {
 	scanner := bufio.NewScanner(body)
 	scanner.Split(eventLines())
 	scanner.Buffer(make([]byte, 64*1024), maxInputSize+2)
@@ -269,12 +286,8 @@ func streamEvents(body io.Reader, out io.Writer, display bool) error {
 		if len(line) > maxInputSize {
 			return errors.New("the Agent Flow line exceeds 16 MiB")
 		}
-		shown := raw
-		if display {
-			shown = terminalText(line) + "\n"
-		}
-		if _, err := io.WriteString(out, shown); err != nil {
-			return errors.New("could not write Agent Flow events")
+		if err := onLine(raw, line); err != nil {
+			return err
 		}
 		if value, ok := strings.CutPrefix(line, "data:"); ok || line == "data" {
 			if !ok {
@@ -301,6 +314,7 @@ func streamEvents(body io.Reader, out io.Writer, display bool) error {
 		if err := json.Unmarshal([]byte(payload), &event); err != nil || event.Type == "" {
 			return errors.New("rokadoc returned an invalid Agent Flow event")
 		}
+		onEvent(event.Type, payload)
 		switch event.Type {
 		case "interrupt":
 			return nil

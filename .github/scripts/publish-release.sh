@@ -3,7 +3,7 @@ set -euo pipefail
 shopt -s nullglob
 
 package_dir=$1
-packages=("$package_dir"/rokadoc-cli-*.zip "$package_dir"/rokadoc-cli-*.tar.gz "$package_dir/SHA256SUMS")
+packages=("$package_dir"/rokadoc-cli-*.zip "$package_dir"/rokadoc-cli-*.tar.gz "$package_dir"/rokadoc-cli-*.mcpb "$package_dir/SHA256SUMS")
 
 view_release() {
   gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId,isDraft,isImmutable

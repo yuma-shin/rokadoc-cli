@@ -60,4 +60,5 @@ Common flags for API commands: `--query KEY=VALUE`, `--query-file KEY=PATH`, `--
 | `workflow run` | Run an Agent Flow and stream its events | optional | yes | `--flow-json PATH` (or `--form encoded_flow=B64`) |
 | `workflow attachment` | Download an Agent Flow attachment | optional | no | `--message-id ID`, `--attachment-id ID`, `--output PATH` |
 | `workflow export` | Download a report or slide export | optional | no | `--artifact-id ID`, `--revision-no NUM`, `--name NAME`, `--output PATH` |
+| `mcp serve` | Serve rokadoc tools to a local MCP client over stdio | - | no | started by an MCP client, not by this skill |
 | `version` | Print the CLI version | - | no | - |
