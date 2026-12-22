@@ -86,6 +86,13 @@ func build() error {
 	if err := packageBinaries(dist, binaries); err != nil {
 		return fmt.Errorf("generate distribution archives: %w", err)
 	}
+	version, err := os.ReadFile("plugins/rokadoc/skills/rokadoc/scripts/cli-version.txt")
+	if err != nil {
+		return fmt.Errorf("read the CLI version: %w", err)
+	}
+	if err := packageExtensions(dist, binaries, strings.TrimSpace(string(version))); err != nil {
+		return fmt.Errorf("generate Claude Desktop extensions: %w", err)
+	}
 	return nil
 }
 

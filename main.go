@@ -66,4 +66,7 @@ type cli struct {
 	http             *http.Client
 	// proxyErr reports invalid proxy settings for any command that may connect.
 	proxyErr error
+	// credentialLock serializes credential access when calls run in parallel, so
+	// that a rotated OIDC refresh token is used only once. Nil for one-shot commands.
+	credentialLock chan struct{}
 }

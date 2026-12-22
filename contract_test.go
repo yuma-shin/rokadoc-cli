@@ -428,8 +428,10 @@ func TestMCPCommandsAreUnavailable_REQ_005(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 	}))
 	defer server.Close()
-	if result := invokeCLI(t, server, "--help"); result.code != 0 || strings.Contains(result.stdout, "mcp") {
-		t.Fatalf("main help exposed an MCP command: %+v", result)
+	// The local server for Claude Desktop (REQ-014) is the only MCP command.
+	result := invokeCLI(t, server, "--help")
+	if result.code != 0 || strings.Contains(strings.Replace(result.stdout, "  mcp serve ", "", 1), "mcp") {
+		t.Fatalf("main help exposed an MCP command other than mcp serve: %+v", result)
 	}
 	for _, action := range []string{"tools", "call"} {
 		if result := invokeCLI(t, server, "mcp", action); result.code != 2 || result.stdout != "" {

@@ -24,6 +24,11 @@ type requestOptions struct {
 	query, form                          parameters
 	spaceID, spaceName, output, flowJSON string
 	timeout                              time.Duration
+	// buffered marks output kept in memory by a caller that outlives the request.
+	// The write must finish before the request returns.
+	buffered bool
+	// onEvent receives Agent Flow events in place of the raw stream.
+	onEvent func(kind, payload string)
 }
 
 func (c cli) run(ctx context.Context, args []string) error {
@@ -78,6 +83,8 @@ func (c cli) run(ctx context.Context, args []string) error {
 		return c.status(ctx)
 	case "spaces id":
 		return c.runSpaceID(ctx, args)
+	case mcpCommandName:
+		return c.runMCP(ctx, args)
 	}
 	for _, endpoint := range endpoints {
 		if endpoint.command == command {
@@ -165,6 +172,7 @@ func (c cli) help(group string) bool {
 	for _, e := range endpoints {
 		commands = append(commands, struct{ name, summary string }{e.command, e.summary})
 	}
+	commands = append(commands, struct{ name, summary string }{mcpCommandName, mcpSummary})
 	found := false
 	for _, command := range commands {
 		if group == "" || strings.HasPrefix(command.name, group+" ") {
@@ -438,7 +446,7 @@ func (c cli) requestEndpoint(ctx context.Context, e endpoint, o requestOptions, 
 	if accept == "" {
 		accept = jsonType
 	}
-	stdout := o.output == "" || o.output == "-"
+	stdout := !o.buffered && (o.output == "" || o.output == "-")
 	display := c.stdoutIsTerminal && stdout
 	if e.multipart {
 		body, err := newMultipart(ctx, o.form)
@@ -447,12 +455,12 @@ func (c cli) requestEndpoint(ctx context.Context, e endpoint, o requestOptions, 
 		}
 		defer body.close()
 		response, err := c.request(ctx, config, e.method, target, accept, "", body)
-		return writeResponse(ctx, response, err, e, out, display, stdout)
+		return writeResponse(ctx, response, err, e, out, display, stdout, o.onEvent)
 	}
 	var spaceHeaderValue string
 	if e.space == spaceHeader {
 		spaceHeaderValue = o.spaceID
 	}
 	response, err := c.request(ctx, config, e.method, target, accept, spaceHeaderValue, nil)
-	return writeResponse(ctx, response, err, e, out, display, stdout)
+	return writeResponse(ctx, response, err, e, out, display, stdout, o.onEvent)
 }

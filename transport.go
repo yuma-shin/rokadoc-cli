@@ -190,7 +190,7 @@ func (c cli) resolveSpace(ctx context.Context, config credentials, name string) 
 	return id, nil
 }
 
-func writeResponse(ctx context.Context, response *http.Response, err error, e endpoint, out io.Writer, display, stdout bool) error {
+func writeResponse(ctx context.Context, response *http.Response, err error, e endpoint, out io.Writer, display, stdout bool, onEvent func(kind, payload string)) error {
 	if err != nil {
 		return err
 	}
@@ -205,6 +205,9 @@ func writeResponse(ctx context.Context, response *http.Response, err error, e en
 		}
 	}
 	return writeOutput(ctx, out, stdout, func(w io.Writer) error {
+		if e.accept == eventType && onEvent != nil {
+			return scanEvents(response.Body, func(string, string) error { return nil }, onEvent)
+		}
 		if e.accept == eventType {
 			return streamEvents(response.Body, w, display)
 		}

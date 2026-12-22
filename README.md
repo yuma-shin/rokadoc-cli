@@ -1,6 +1,6 @@
 # rokadoc-cli
 
-rokadoc の API をターミナルから操作する Go 製の CLI です。文書変換、検索、RAG、Agent Flow をコマンドから実行できます。Windows、macOS、Linux の x86-64 と ARM64 に対応し、GitHub Copilot CLI、Claude Code、Codex で使える `rokadoc` Skill を同梱しています。
+rokadoc の API をターミナルから操作する Go 製の CLI です。文書変換、検索、RAG、Agent Flow をコマンドから実行できます。Windows、macOS、Linux の x86-64 と ARM64 に対応し、GitHub Copilot CLI、Claude Code、Codex で使える `rokadoc` Skill を同梱しています。Claude Desktop や Cowork からは、ローカルの MCP サーバーとして利用できます。
 
 ## rokadoc とは
 
@@ -189,10 +189,112 @@ rokadoc-cli conversion pdf --space-name "設計" --conversion-id CONVERSION_ID -
 | 独自知識 | `knowledge list`、`create`、`update`、`delete` |
 | ワークフロープリセット | `workflow list`、`list-space`、`get` |
 | Agent Flow の実行・ファイル取得 | `workflow run`、`attachment`、`export` |
+| ローカル MCP サーバー | `mcp serve` |
 
 ### Agent Flow
 
 `workflow get --preset-id PRESET_ID` で取得した `agent_nodes` と `edges` を使い、`message` などを加えた JSON オブジェクトを `workflow run --flow-json flow.json` に渡します。CLI が multipart の `encoded_flow` に変換し、SSE を逐次出力します。解析時は先頭の UTF-8 BOM と LF・CRLF・CR の改行に対応し、パイプやファイルには元の改行と BOM を保持します。1 行または 1 イベントが 16 MiB を超える場合は失敗します。入力待ちの `interrupt` から再開するときは、同じ `chatlog_id` を `--form chatlog_id=CHATLOG_ID` で指定します。ファイルは `workflow attachment` または `workflow export` で取得できます。 [Agent Flow 実行 API](https://docs.rokadoc.ntt.com/docs/api/rokadoc-agent-api/agentflow)
+
+## Claude Desktop・Cowork での利用（MCP）
+
+`rokadoc-cli mcp serve` は、CLI の操作を MCP のツールとして提供するローカルサーバーです。Claude Desktop が利用者の PC 上で起動し、標準入出力で通信します。ネットワークの待ち受けポートは開きません。登録すると、Claude Desktop のチャットと Cowork から使えます。
+
+先に [CLI をインストール](#インストールと認証)し、端末で `rokadoc-cli auth login` を実行してください。MCP サーバーは OS の資格情報ストアに保存した認証情報を使うため、Claude の設定に API キーを書く必要はありません。
+
+### 拡張ファイル（.mcpb）で導入する
+
+1. [GitHub Releases](https://github.com/yuma-shin/rokadoc-cli/releases) の **Assets** から、OS と CPU に合う `.mcpb` と `SHA256SUMS` を取得します。Windows は `rokadoc-cli-windows-amd64.mcpb` または `rokadoc-cli-windows-arm64.mcpb`、macOS は `rokadoc-cli-darwin-arm64.mcpb`（Apple シリコン）または `rokadoc-cli-darwin-amd64.mcpb`（Intel）です。
+2. [手動インストール](#手動インストール)と同じ方法で SHA-256 を照合します。
+3. ファイルをダブルクリックするか、Claude Desktop の設定の **Extensions** からインストールします。
+
+`.mcpb` には CLI の実行ファイルが含まれますが、`PATH` には追加されません。`auth login` には別途インストールした CLI を使います。更新するときは、新しい版の `.mcpb` をインストールしてください。組織の設定で拡張の導入が制限されている場合は、次の方法を使うか管理者に確認してください。
+
+### 設定ファイル（JSON）で登録する
+
+`.mcpb` を使わず、インストール済みの CLI を `claude_desktop_config.json` に登録する方法です。`.mcpb` と両方を設定すると同じツールが重複するため、どちらか一方だけを使ってください。
+
+1. `rokadoc-cli mcp serve --help` を実行し、使い方が表示されることを確認します。`unknown command` と表示された場合は、CLI を MCP に対応した版へ更新します。
+2. CLI の絶対パスを調べます。Windows（PowerShell）は `(Get-Command rokadoc-cli).Source`、macOS は `command -v rokadoc-cli` を実行します。
+3. Claude Desktop の **Settings** → **Developer** → **Edit Config** で設定ファイルを開きます。直接開く場合の場所は次のとおりです。
+
+   | OS | 設定ファイル |
+   | --- | --- |
+   | Windows | `%APPDATA%\Claude\claude_desktop_config.json` |
+   | Windows（上記にない場合） | `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\claude_desktop_config.json`（`*` は環境ごとの文字列） |
+   | macOS | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+
+4. 次の例を参考に `rokadoc` の項目を追加し、`command` を手順 2 のパスに置き換えて保存します。
+5. Claude Desktop を完全に終了してから起動し直します。
+
+**Windows**（JSON では `\` を `\\` と書きます）
+
+```json
+{
+  "mcpServers": {
+    "rokadoc": {
+      "command": "C:\\Users\\USERNAME\\AppData\\Local\\rokadoc-cli\\bin\\rokadoc-cli.exe",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+**macOS**（`~` や `$HOME` は使わず、絶対パスを書きます）
+
+```json
+{
+  "mcpServers": {
+    "rokadoc": {
+      "command": "/Users/USERNAME/.local/bin/rokadoc-cli",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+**ほかの設定がある場合**は、既存の項目を残し、`mcpServers` の中に `rokadoc` だけを加えます。項目の間にはカンマが必要です。
+
+```json
+{
+  "mcpServers": {
+    "existing-server": {
+      "command": "C:\\path\\to\\existing-server.exe"
+    },
+    "rokadoc": {
+      "command": "C:\\Users\\USERNAME\\AppData\\Local\\rokadoc-cli\\bin\\rokadoc-cli.exe",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+**[プロキシ](#プロキシ経由の接続)が必要な場合**は、`env` で環境変数を渡します。設定ファイルは平文なので、プロキシの認証情報や API キーは書かないでください。
+
+```json
+{
+  "mcpServers": {
+    "rokadoc": {
+      "command": "C:\\Users\\USERNAME\\AppData\\Local\\rokadoc-cli\\bin\\rokadoc-cli.exe",
+      "args": ["mcp", "serve"],
+      "env": {
+        "ROKADOC_USE_PROXY": "1",
+        "HTTPS_PROXY": "http://proxy.example.com:8080"
+      }
+    }
+  }
+}
+```
+
+起動後、チャット入力欄の **+** → **Connectors** に `rokadoc` が表示されれば登録できています。表示されない場合は、JSON の書式と `command` のパスを確認してください。エラーは Claude Desktop のログフォルダーにある `mcp.log` と `mcp-server-rokadoc.log` に記録されます。
+
+### ツールの動作
+
+- ツール名はコマンド名の空白とハイフンを `_` に置き換えたものです（例: `search query` は `search_query`）。[対応 API](#対応-api) の全操作と `spaces_id`、`auth_status` を使えます。対話入力が必要な `auth login` と、認証情報を消す `auth logout` は端末で実行します。
+- 参照だけのツールには読み取り専用の注釈を、削除・更新・上書きの可能性があるツールと Agent Flow の実行には破壊的操作の注釈を付けています。実行前の確認は Claude 側の設定で行います。アップロード、更新、削除、Agent Flow の実行は、内容を確認してから許可してください。
+- `upload_file` と `output_path` には、利用者の PC 上の絶対パスを指定します。Cowork の作業環境内のパスは使えません。ダウンロードは `output_path` に新しいファイルとして保存し、既存のファイルは上書きしません。
+- 1 回の応答は 256 KiB までです。超えた場合は途中までの内容と次の `response_offset` を返します。Agent Flow は文字ごとの途中経過を省き、結果のイベントを完了後にまとめて返します。
+- 制限時間は CLI の既定値（通常 2 分、multipart の操作は 10 分）です。Claude 側の制限時間がこれより短い場合があります。Agent Flow などが途中で切れたときは、再実行の前にチャット履歴を確認してください。
+- 検索結果や文書の内容は Claude に送られます。組織の取扱条件を確認し、認証情報や実在の個人情報を含むデータは扱わないでください。
 
 ## Skill プラグインのインストール
 
