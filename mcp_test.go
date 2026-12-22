@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -220,6 +221,7 @@ func TestMCPInvalidArguments_REQ_014(t *testing.T) {
 		{"missing upload", "conversion_create", toolArgs{"upload_file": filepath.Join(dir, "missing.pdf")}, "input file"},
 		{"relative download", "conversion_pdf", toolArgs{"conversion_id": "a", "output_path": "out.pdf"}, "absolute"},
 		{"missing download path", "conversion_pdf", toolArgs{"conversion_id": "a"}, "output_path"},
+		{"empty name", "spaces_id", toolArgs{"name": " "}, "name"},
 		{"existing download", "conversion_pdf", toolArgs{"conversion_id": "a", "output_path": existing}, "output file"},
 		{"flow is not an object", "workflow_run", toolArgs{"flow": "e30="}, "flow"},
 		{"negative offset", "spaces_list", toolArgs{"response_offset": -1}, "response_offset"},
@@ -249,7 +251,7 @@ func TestMCPFailuresKeepServing_REQ_014(t *testing.T) {
 		case "/v1/user/conversions/a":
 			w.WriteHeader(http.StatusNoContent)
 		case "/v1/user/spaces/join":
-			io.WriteString(w, `{"data":[{"space_id":"space-123","space_name":"設計チーム"}]}`)
+			io.WriteString(w, `{"data":[{"space_id":"space-123","space_name":"設計チーム"},{"space_id":"space-124","space_name":"Design/QA 100%"}]}`)
 		case "/v1/user/storage/usage":
 			if r.URL.Query().Get("space_id") != spaceID {
 				t.Error("the space name was not resolved")
@@ -278,6 +280,10 @@ func TestMCPFailuresKeepServing_REQ_014(t *testing.T) {
 	}
 	if text, failed := callTool(t, session, "spaces_id", toolArgs{"name": spaceName}); failed || text != spaceID {
 		t.Errorf("spaces_id: failed = %v, message %q", failed, text)
+	}
+	// A name is only compared with the list, so it may contain characters that a path segment may not.
+	if text, failed := callTool(t, session, "spaces_id", toolArgs{"name": "Design/QA 100%"}); failed || text != "space-124" {
+		t.Errorf("spaces_id with a slash: failed = %v, message %q", failed, text)
 	}
 	if text, failed := callTool(t, session, "auth_status", nil); failed || !strings.Contains(text, "api-key") || strings.Contains(text, fixtureKey) {
 		t.Errorf("auth_status: failed = %v, message %q", failed, text)
@@ -318,6 +324,13 @@ func TestMCPAgentFlowEvents_REQ_014(t *testing.T) {
 	event := func(payloads ...string) string {
 		return "data: " + strings.Join(payloads, "\n\ndata: ") + "\n\n"
 	}
+	interrupt := `{"type":"interrupt","status":"waiting_for_input","choice":{"options":[{"id":"yes","label":"はい"}]}}`
+	artifact := `{"type":"artifact","artifact":{"artifact_id":"artifact-123"}}`
+	large := `{"type":"final_output","final_content":"` + strings.Repeat("文", maxToolText) + `"}`
+	attachments := make([]string, 5000)
+	for i := range attachments {
+		attachments[i] = `{"type":"attachment","message_id":"message-123","attachments":[{"id":"attachment-123"}]}`
+	}
 	search := `{"type":"search_info","result":"` + strings.Repeat("x", maxToolText) + `"}`
 	for _, tc := range []struct {
 		name, stream string
@@ -328,6 +341,9 @@ func TestMCPAgentFlowEvents_REQ_014(t *testing.T) {
 		{"interrupt", event(start, `{"type":"interrupt","status":"waiting_for_input"}`), false, []string{start, "waiting_for_input"}, nil},
 		{"error after partial run", event(start, `{"type":"error","error_code":"E1"}`), true, []string{start, "E1", "chat_get"}, nil},
 		{"disconnected", event(start, chunk), true, []string{start, "ended before", "chat_get"}, nil},
+		{"interrupt after a large result", event(start, large, artifact, interrupt), false, []string{start, `"final_content":"文`, artifact, interrupt, "truncated", "chat_get"}, nil},
+		{"interrupt after many events", event(append(append([]string{start}, attachments...), interrupt)...), false, []string{start, interrupt, "chat_get"}, nil},
+		{"error after a large result", event(start, large, `{"type":"error","error_code":"E1"}`), true, []string{start, "E1", "truncated"}, nil},
 		{"large intermediate event", event(start, search, `{"type":"final_output","final_content":"文書"}`, "[DONE]"), false, []string{start, `"final_content":"文書"`, "omitted"}, []string{"xxx"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -339,6 +355,9 @@ func TestMCPAgentFlowEvents_REQ_014(t *testing.T) {
 			text, failed := callTool(t, startMCP(t, server), "workflow_run", toolArgs{"flow": toolArgs{"message": "a"}})
 			if failed != tc.failed {
 				t.Errorf("failed = %v, message %.500q", failed, text)
+			}
+			if len(text) > maxToolText+1024 || !utf8.ValidString(text) {
+				t.Errorf("result has %d bytes, valid UTF-8 = %v", len(text), utf8.ValidString(text))
 			}
 			for _, want := range tc.want {
 				if !strings.Contains(text, want) {

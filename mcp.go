@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -73,7 +75,7 @@ func (c cli) newMCPServer() *mcp.Server {
 	}
 	readOnly := toolHints(endpoint{method: http.MethodGet})
 	add("spaces_id", "Resolve an exact space name to its ID.",
-		[]toolField{{name: "name", where: inPath, required: true, description: "exact space name"}}, readOnly,
+		[]toolField{{name: "name", where: inSpaceName, required: true, description: "exact space name"}}, readOnly,
 		func(ctx context.Context, request *toolRequest) (*mcp.CallToolResult, error) {
 			ctx, cancel := context.WithTimeout(ctx, endpoint{}.timeout())
 			defer cancel()
@@ -81,7 +83,7 @@ func (c cli) newMCPServer() *mcp.Server {
 			if err != nil {
 				return nil, err
 			}
-			id, err := c.resolveSpace(ctx, config, *request.options.ids["name"])
+			id, err := c.resolveSpace(ctx, config, request.options.spaceName)
 			if err != nil {
 				return nil, err
 			}
@@ -226,19 +228,60 @@ func (f *flowEvents) result(err error) *mcp.CallToolResult {
 	if len(f.events) == 0 && err != nil {
 		return toolError(err)
 	}
-	var window responseWindow
+	shortened := f.fit()
+	var text strings.Builder
 	for _, event := range f.events {
-		_, _ = window.Write([]byte(event.payload))
+		text.WriteString(event.payload)
 	}
-	result, _ := window.result(false)
-	if f.omitted > 0 {
-		result.Content = append(result.Content, &mcp.TextContent{Text: fmt.Sprintf("%d intermediate events were omitted because of their size.", f.omitted)})
+	result := toolText(text.String())
+	if f.omitted > 0 || shortened > 0 {
+		result.Content = append(result.Content, &mcp.TextContent{Text: fmt.Sprintf("To limit the size, %d intermediate events were omitted and %d events were truncated. Read the saved chat with chat_get for the full result.", f.omitted, shortened)})
 	}
 	if err != nil {
 		result.IsError = true
 		result.Content = append(result.Content, &mcp.TextContent{Text: err.Error() + ". The flow may have run partially. Check the chat log with chat_get before retrying."})
 	}
 	return result
+}
+
+// fit shortens events to maxToolText in total and returns how many it cut.
+// The events needed to resume or diagnose the flow come first. The others share
+// the rest from the smallest up, so that only the largest lose text.
+func (f *flowEvents) fit() (shortened int) {
+	const mark = "[truncated]\n"
+	control := func(event *flowEvent) bool {
+		return event.kind == "chatlog_id" || event.kind == "interrupt" || event.kind == "error"
+	}
+	order := make([]*flowEvent, len(f.events))
+	for i := range f.events {
+		order[i] = &f.events[i]
+	}
+	slices.SortStableFunc(order, func(a, b *flowEvent) int {
+		if control(a) != control(b) {
+			if control(a) {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(len(a.payload), len(b.payload))
+	})
+	remaining := maxToolText
+	for i, event := range order {
+		allowance := remaining
+		if !control(event) {
+			allowance /= len(order) - i
+		}
+		if len(event.payload) > allowance {
+			shortened++
+			kept := trimPartialRune([]byte(event.payload[:max(allowance-len(mark), 0)]))
+			event.payload = ""
+			if len(kept) > 0 {
+				event.payload = string(kept) + mark
+			}
+		}
+		remaining -= len(event.payload)
+	}
+	return shortened
 }
 
 // toolRequest holds validated arguments. Its errors name tool fields, not CLI flags.
