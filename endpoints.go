@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 )
 
 type spaceLocation string
@@ -22,6 +23,13 @@ type endpoint struct {
 	required                       []string
 	accept                         string
 	download                       bool
+}
+
+func (e endpoint) timeout() time.Duration {
+	if e.multipart {
+		return 10 * time.Minute
+	}
+	return 2 * time.Minute
 }
 
 func (e endpoint) description() string {

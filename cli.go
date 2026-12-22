@@ -247,19 +247,17 @@ func (c cli) runEndpoint(ctx context.Context, e endpoint, args []string) error {
 	if e.space != "" {
 		o.registerSpace(f)
 	}
-	timeout := 2 * time.Minute
 	if e.multipart {
 		f.Func("form", "multipart text field KEY=VALUE (repeat the key for array items)", o.form.add(literal))
 		f.Func("form-file", "multipart text field KEY=PATH read from a file without a filename part", o.form.add(textFile))
 		f.Func("file", "multipart file upload KEY=PATH", o.form.add(uploadFile))
-		timeout = 10 * time.Minute
 	}
 	if e.accept == eventType {
 		f.StringVar(&o.flowJSON, "flow-json", "", "read Agent Flow JSON from this file and encode it as encoded_flow")
 	}
 	f.Func("query", "API query parameter KEY=VALUE (repeat in array order, 16 MiB total encoded query)", o.query.add(literal))
 	f.Func("query-file", "API query parameter KEY=PATH read verbatim from a file", o.query.add(textFile))
-	o.registerOutput(f, timeout)
+	o.registerOutput(f, e.timeout())
 	if err := parseFlags(f, args); err != nil {
 		return ignoreHelp(err)
 	}
